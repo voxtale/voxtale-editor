@@ -44,6 +44,13 @@ describe('caption font faces',()=>{
       expect(fontFace(file)).toMatchObject({family:f.family,weight:w});
     }
   });
+  test('Montserrat is the caption default; a lighter weight draws its SemiBold, not a system font',()=>{
+    expect(captionStyleSchema.parse({}).font).toBe('Montserrat');
+    expect(assFont('Montserrat',400)).toBe('\\fnMontserrat SemiBold\\b0');
+    expect(assFont('Montserrat',500)).toBe('\\fnMontserrat SemiBold\\b0');
+    const doc=buildCut(job(),segments,{captions:segments});
+    expect(assScript(doc,30)).toContain('\\fnMontserrat Black\\b0');
+  });
   test('other fonts get regular or bold, never a weight number libass maps to condensed or italic',()=>{
     expect(assFont('Avenir Next',900)).toBe('\\fnAvenir Next\\b1');
     expect(assFont('Helvetica Neue',600)).toBe('\\fnHelvetica Neue\\b1');

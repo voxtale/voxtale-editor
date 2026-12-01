@@ -1,4 +1,4 @@
-// Skill v29-v32 wiring, and the registry check: every tool the skill or the local
+// Skill v29-v33 wiring, and the registry check: every tool the skill or the local
 // guide names is registered with the agent or served by the local MCP.
 import {BUNDLED_FONTS} from '../src/video/fonts';
 import {describe,expect,test} from 'bun:test';
@@ -32,10 +32,11 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
-describe('skill v32',()=>{
-  test('is the active editor skill, on top of v31 and v30, which stay registered',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(32);
-    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,32));
+describe('skill v33',()=>{
+  test('is the active editor skill, on top of v32, v31 and v30, which stay registered',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(33);
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,33));
+    expect(promptTextVersion(AGENT_SKILL_PROMPT_ID,32)).toContain('Inter (default, 400-900)');
     expect(promptTextVersion(AGENT_SKILL_PROMPT_ID,31)).not.toContain('`font` on `set_captions`');
     const v30=promptTextVersion(AGENT_SKILL_PROMPT_ID,30);
     expect(v30).toContain('pauses over 0.3 s go');
@@ -45,6 +46,9 @@ describe('skill v32',()=>{
     expect(t).toContain('`position` on `set_captions`');
     expect(t).toContain('`font` on `set_captions`');
     for(const f of BUNDLED_FONTS)expect(t).toContain(f.family);
+    expect(t).toContain('Montserrat (default, 600-900');
+    expect(t).not.toContain('Inter (default');
+    expect(t).not.toContain('ships Inter, JetBrains Mono and Pixelify Sans');
     const v29=promptTextVersion(AGENT_SKILL_PROMPT_ID,29);
     expect(v29).not.toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,28));
     expect(v29).toContain('place_logo');

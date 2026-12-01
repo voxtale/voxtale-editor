@@ -12,13 +12,16 @@ export const fontWeight = z.number().int().min(100).max(900).multipleOf(100);
 /** Where captions sit. "auto": clear of the speaker's face, chosen by code per shot. */
 export const CAPTION_POSITIONS = ["auto", "bottom", "middle", "top"] as const;
 
+/** Caption font when the style names none: shipped with the editor (apps/editor-mcp/fonts, 600-900). Titles and cards keep the brand fonts. */
+export const DEFAULT_CAPTION_FONT = "Montserrat";
+
 export const captionStyleSchema = z.object({
   size: z.number().min(16).max(160).default(64),       // px at 1080 tall
   weight: fontWeight.default(800),
   color: hex.default("#FFFFFF"),
   highlight: hex.default("#FFB020"),
   background: cssColor.default("rgba(0,0,0,0.45)"),
-  font: name.optional(),                              // unset = the brand's body font
+  font: name.default(DEFAULT_CAPTION_FONT),
   /** "auto": below the speaker's chin when there is room, else above the head (code reads the face per shot). */
   position: z.enum(CAPTION_POSITIONS).default("auto"),
   maxWords: z.number().int().min(1).max(12).default(7),

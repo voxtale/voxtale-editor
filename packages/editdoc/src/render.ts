@@ -2,7 +2,7 @@
 // editor adapter) and the cloud renderer both read these, so one doc gives the
 // same picture and mix wherever it renders. Pure: no I/O.
 import type { EditDoc, TextItem, ZoomCurve, ZoomItem } from "./schema";
-import type { CaptionAnimation } from "./style";
+import { DEFAULT_CAPTION_FONT, type CaptionAnimation } from "./style";
 
 export type Span = [number, number];
 
@@ -405,7 +405,7 @@ export function captionLook(doc: EditDoc): CaptionLook {
   const { brand } = doc.styleRef.snapshot;
   const c = brand.captionStyle;
   return {
-    fontFamily: c.font ?? brand.fonts.body,
+    fontFamily: c.font ?? DEFAULT_CAPTION_FONT,
     fontSize: Math.round(c.size * captionScale(doc.canvas)),
     color: c.color,
     highlightColor: c.highlight,

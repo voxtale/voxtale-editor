@@ -511,7 +511,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
       })).max(30),
       look:z.enum(CAPTION_PRESET_IDS as [CaptionPresetId,...CaptionPresetId[]]).optional().describe(`how captions look: ${Object.entries(CAPTION_PRESETS).map(([id,p])=>`${id} (${describeLook(p.style)})`).join('; ')}. Omit to keep the current look`),
       position:z.enum(CAPTION_POSITIONS).optional().describe('where captions sit: auto (code puts them below the chin when there is room, else above the head, steady per shot; the default for talking heads), bottom, middle or top. Omit to keep the current position'),
-      font:z.enum(BUNDLED_FONTS.map(f=>f.family) as [string,...string[]]).optional().describe(`caption font, shipped with the editor (renders the same on any machine): ${bundledFontList()}. The look's weight picks the nearest face; one-weight fonts ignore it. Omit to keep the current font`)},
+      font:z.enum(BUNDLED_FONTS.map(f=>f.family) as [string,...string[]]).optional().describe(`caption font, shipped with the editor (renders the same on any machine): ${bundledFontList()}. Default Montserrat. The look's weight picks the nearest face; one-weight fonts ignore it. Omit to keep the current font`)},
       run:async({spans,look,position,font})=>{
         if(!ws.segments.length)throw new Error('set a cut first');
         if(look&&ws.captionLookKept)throw new Error('the creator chose the caption look on the last cut; call again without look');

@@ -14,8 +14,8 @@ const one=(family:string):BundledFont['faces']=>({400:[family,false]});
  * own: Inter Black is "Inter Black", not Inter at weight 900 (that draws Inter Bold).
  */
 export const BUNDLED_FONTS:BundledFont[]=[
-  {family:'Inter',faces:ramp('Inter',[400,500,600,700,800,900]),note:'clean sans, the default'},
-  {family:'Montserrat',faces:ramp('Montserrat',[600,700,800,900]),note:'wide geometric sans'},
+  {family:'Inter',faces:ramp('Inter',[400,500,600,700,800,900]),note:'clean sans; titles and cards'},
+  {family:'Montserrat',faces:ramp('Montserrat',[600,700,800,900]),note:'wide geometric sans; the caption default'},
   {family:'Poppins',faces:ramp('Poppins',[600,700,800,900]),note:'round geometric sans'},
   {family:'Oswald',faces:ramp('Oswald',[600,700]),note:'condensed sans'},
   {family:'Bebas Neue',faces:one('Bebas Neue'),note:'tall condensed caps, one weight'},

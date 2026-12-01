@@ -1169,4 +1169,12 @@ Graphics and cards use the same families by name.
 `],
 ];
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32)});
+const MERGE_V33:[old:string,text:string][]=[
+  [`on any machine. Inter (default, 400-900), Montserrat (600-900, wide), Poppins
+(600-900, round), Oswald (600-700, condensed);`,`on any machine. Montserrat (default, 600-900, wide; a lighter look draws
+SemiBold), Inter (400-900, clean), Poppins (600-900, round), Oswald (600-700,
+condensed);`],
+  [PIXEL_FONT_NOTE,PIXEL_FONT_NOTE.replace('The renderer ships Inter, JetBrains Mono and Pixelify Sans (a pixel font, weight 400).','The renderer ships Inter, JetBrains Mono, the caption fonts (Montserrat, Poppins, Oswald, Bebas Neue, Anton, Bangers, Permanent Marker, Abril Fatface; graphics use them by name) and Pixelify Sans (a pixel font, weight 400).')],
+];
+
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33)});
