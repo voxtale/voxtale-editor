@@ -11,7 +11,7 @@ import {z} from 'zod/v4';
 import {BEAT_CONFIDENCE_MIN,CAPTION_PRESETS,CAPTION_PRESET_IDS,PIP_CORNERS,TRANSITION_KINDS,ZOOM_CURVES,VARIANTS_MAX,MASK_OBJECTS_MAX,fixedWord,keepCreatorItems,keepText,withCaptionPreset,type CaptionPresetId,type EditDoc,type GraphicItem,type KeepReport,type WordFix} from '@voxtale/editdoc';
 import {footageText,rankFootage,rankText,screenActivity,screenSummary,shownMeanwhile} from './footage';
 import {deliveryOf,deliveryTable} from '../../delivery';
-import {levelGains,speechLevel} from '../../levels';
+import {groupLevels,levelGains,speechLevel} from '../../levels';
 import {levelsOf,type Levels} from '../../sound-levels';
 import {CLEAN_FIELD} from './levels-sfx-skill-text';
 import {findRetakes,joinSound,quietTo,retakeText,saidTwice,speechIn,stressedWords,voiceOf,wordEdge,type Voice} from '../../voice';
@@ -19,7 +19,7 @@ import {AUDIO_MAX_SECONDS,AUDIO_RATE,stripTimes} from '@voxtale/frames';
 import type {Point} from '../../zoom';
 import type {EyeFinder} from './eyes';
 import {kitCss,type Face} from './kit';
-import {afterClose,buildCut,checkCut,clipOf,cutSound,faceAt,packTranscript,type BrollPlacement,type CaptionSpan,type ChapterPlacement,type GraphicPlacement,type Job,type JobClip,type MusicPlacement,type Segment,type TextPlacement,type TextVariant,isShotItem,BROLL_MAX,BROLL_MIN,FACE_GAP,SHOW_MAX,TRANSITION_SECONDS,speaking,syncOf} from './cut';
+import {afterClose,buildCut,checkCut,clipOf,cutSound,faceAt,packTranscript,type BrollPlacement,type CaptionSpan,type ChapterPlacement,type GraphicPlacement,type Job,type JobClip,type MusicPlacement,type Segment,type TextPlacement,type TextVariant,isShotItem,segmentKey,BROLL_MAX,BROLL_MIN,FACE_GAP,SHOW_MAX,TRANSITION_SECONDS,speaking,syncOf} from './cut';
 import type {FrameHost} from './frames';
 import {defineTool,type ToolDef,type ToolResult} from './port';
 import {ff} from './look';
@@ -214,8 +214,10 @@ export async function save(ws:Workspace):Promise<void> {
   if(await findEyes(ws,built))built=build();
   ws.edits=(ws.edits??0)+1;
   // Segments measured so far play at one level; the rest wait for finish. Placed shots keep their own level.
+  // The pieces of one segment share its level, so a sentence split where a pause was trimmed has no steps.
   const aroll=built.tracks['a-roll'].filter(i=>!isShotItem(i));
-  levelGains(aroll.map(i=>ws.levels?.[levelKey(i)]??undefined)).forEach((g,k)=>{aroll[k]!.gainDb=g;});
+  levelGains(groupLevels(aroll.map(i=>ws.levels?.[levelKey(i)]??undefined),aroll.map(i=>i.out-i.in),aroll.map(i=>segmentKey(i.id))))
+    .forEach((g,k)=>{aroll[k]!.gainDb=g;});
   // The creator's own items and locked tracks, laid back over the build.
   const named=ws.named;
   const kept=keepCreatorItems(prev,built,{...(named?{named:(id:string)=>named.has(id)||[...named].some(n=>n.endsWith('-')&&id.startsWith(n))}:{}),

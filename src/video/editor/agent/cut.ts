@@ -218,12 +218,28 @@ export function fitFor(c:JobClip,canvas:{width:number;height:number},crop?:{w:nu
 const LEAD=0.08,TAIL=0.14;
 /** Breath before and after a run of words, by pace: fast runs sentences together, slow lets them sit. */
 const PADS:Record<Pace,[number,number]>={fast:[0.03,0.05],normal:[LEAD,TAIL],slow:[0.1,0.22]};
+/**
+ * Breath kept where code trims a pause inside one segment. Fast pads close a pause to 80 ms: fine
+ * between sentences, staccato mid-phrase ("I think | in the future | the way we..."), so a fast
+ * stretch keeps the normal breath inside and runs tight only at its own edges.
+ */
+const INNER_PADS:Record<Pace,[number,number]>={...PADS,fast:[LEAD,TAIL]};
+/** A pause is cut out only when that saves this much: a jump cut and a level step for less is a stutter. */
+const MIN_TRIM=0.25;
 /** Pause limit inside a fast or slow stretch, against the style's. */
 const FAST_PAUSE=0.3,SLOW_PAUSE=1;
 /** A held beat stops this far short of the next source word. */
 const HOLD_GUARD=0.04;
 /** Footage, graphics and text move this far at most to start on a beat. */
 const BEAT_REACH=0.12;
+/**
+ * The set_cut segment an a-roll piece came from, as a key (pieces split where code trimmed a
+ * pause or cleaned share one); the id itself for anything else. Ids are made in buildCut below.
+ */
+export const segmentKey=(id:string)=>{
+  const m=/^a-(.+)-\d+-\d+-(\d+)(?:-c\d+)?$/.exec(id);
+  return m?`${m[1]}#${m[2]}`:id;
+};
 export const pauseLimit=(job:Job,s:WordSegment)=>{
   const m=job.style.pace.maxPauseSeconds;
   return s.pace==='fast'?Math.min(m,FAST_PAUSE):s.pace==='slow'?Math.max(m,SLOW_PAUSE):m;
@@ -312,12 +328,15 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
     const i=wordIndex(c,s.from),j=wordIndex(c,s.to);
     if(j<i)throw new Error(`segment ${k}: word ${s.to} comes before ${s.from}`);
     // Pauses longer than this stretch's pace allows are cut out by code: each run of words between them is its own item.
-    const maxPause=pauseLimit(job,s),[lead,tail]=PADS[s.pace??'normal'];
+    const pace=s.pace??'normal',[innerLead,innerTail]=INNER_PADS[pace];
+    const maxPause=Math.max(pauseLimit(job,s),innerLead+innerTail+MIN_TRIM);
     const runs:[number,number][]=[];
     let a=i;
     for(let x=i+1;x<=j;x++)if(c.words[x]!.start-c.words[x-1]!.end>maxPause){runs.push([a,x-1]);a=x;}
     runs.push([a,j]);
     return runs.map(([ri,rj],r)=>{
+      // Pace pads at the segment's own edges; a trimmed pause inside it keeps a breath.
+      const lead=r?innerLead:PADS[pace][0],tail=r<runs.length-1?innerTail:PADS[pace][1];
       const first=c.words[ri]!,last=c.words[rj]!,before=c.words[ri-1],after=c.words[rj+1];
       // Where the first word is heard to start and the last to end: the sound, when measured, else the transcript.
       const heardIn=o.edge?o.edge(c.ref.id,first.start,'in',before?before.end:0,first.end):first.start;

@@ -30,6 +30,21 @@ export function speechLevel(samples:Float32Array,rate:number):number|undefined {
 }
 
 /**
+ * One level per group of pieces (the pieces of one segment, split where a pause was trimmed):
+ * their measured levels averaged by length. A sentence rises and falls; matching each half-second
+ * piece on its own turns that into level steps mid-phrase.
+ */
+export function groupLevels(levels:(number|undefined)[],seconds:number[],groups:string[]):(number|undefined)[] {
+  const sum=new Map<string,[number,number]>();
+  levels.forEach((l,k)=>{
+    if(l===undefined)return;
+    const s=sum.get(groups[k]!)??[0,0],w=Math.max(1e-3,seconds[k]!);
+    sum.set(groups[k]!,[s[0]+l*w,s[1]+w]);
+  });
+  return groups.map(g=>{const s=sum.get(g);return s?Math.round(s[0]/s[1]*10)/10:undefined;});
+}
+
+/**
  * Gain per segment, dB, toward the middle level of the cut (the median, so
  * one odd take does not move the rest). Unmeasured segments get 0.
  */

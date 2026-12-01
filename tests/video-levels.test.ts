@@ -9,7 +9,7 @@ import {ffmpeg,localFrames} from '@voxtale/frames';
 
 import {styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import {editorTools,type Workspace} from '../src/video/editor/agent/tools';
-import {LEVEL_MAX_DB,levelGains,speechLevel} from '../src/video/levels';
+import {LEVEL_MAX_DB,groupLevels,levelGains,speechLevel} from '../src/video/levels';
 
 const tone=(amp:number,seconds:number,rate=8000)=>Float32Array.from({length:seconds*rate},(_,i)=>amp*Math.sin(2*Math.PI*200*i/rate));
 
@@ -26,6 +26,13 @@ describe('speech level',()=>{
   test('no sound has no level',()=>{
     expect(speechLevel(new Float32Array(8000),8000)).toBeUndefined();
     expect(speechLevel(new Float32Array(0),8000)).toBeUndefined();
+  });
+  test('pieces of one segment share its level, weighted by length',()=>{
+    expect(groupLevels([-20,-26,undefined,-30],[3,1,1,2],['a','a','a','b'])).toEqual([-21.5,-21.5,-21.5,-30]);
+    expect(groupLevels([undefined],[1],['a'])).toEqual([undefined]);
+    // A sentence split in three, its middle piece quieter: one gain for all of it, no step.
+    const g=levelGains(groupLevels([-24,-27,-24,-24,-30],[1,0.7,1.4,3,3],['s','s','s','t','u']));
+    expect(new Set(g.slice(0,3)).size).toBe(1);
   });
   test('gains pull toward the median, leave small differences, and stop at the cap',()=>{
     expect(levelGains([-20,-20.5,-24,-40,-20.2,undefined])).toEqual([0,0,3.5,LEVEL_MAX_DB,0,0]);

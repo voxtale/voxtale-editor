@@ -3,7 +3,7 @@
 import {describe,expect,test} from 'bun:test';
 import {clipRefSchema} from '@voxtale/editdoc';
 
-import {buildCut,checkCut,styleOf,visibleJumps,type Job,type JobClip} from '../src/video/editor/agent/cut';
+import {buildCut,checkCut,segmentKey,styleOf,visibleJumps,type Job,type JobClip} from '../src/video/editor/agent/cut';
 
 const ref=(id:string,role:'a-roll'|'b-roll',hash:string)=>clipRefSchema.parse({id,hash:hash.repeat(64),name:`${id}.mov`,kind:'video',role,roleSource:'index',
   duration:60,width:1920,height:1080,hasAudio:role==='a-roll'});
@@ -20,6 +20,18 @@ describe('pace',()=>{
     expect(normal.tracks['a-roll']).toHaveLength(1);
     expect(fast.tracks['a-roll']).toHaveLength(6);
     expect(len(fast)).toBeLessThan(len(normal));
+  });
+  test('a fast stretch leaves short mid-phrase pauses whole and keeps a breath where it trims one',()=>{
+    // "I think | in the future, | the way we build systems ... is not": gaps 0.45, 0.31, then 1.1.
+    const ws=[{id:0,text:'I think',start:1,end:1.4},{id:1,text:'in the future,',start:1.85,end:2.45},{id:2,text:'the way we build systems',start:2.76,end:3.9},
+      {id:3,text:'is not',start:5,end:5.3}];
+    const c:JobClip={ref:ref('c1','a-roll','a'),words:ws};
+    const doc=buildCut({...job,clips:[c]},[{clip:'c1',from:0,to:3,pace:'fast'}]),items=doc.tracks['a-roll'];
+    expect(items).toHaveLength(2);
+    expect(items[0]!.out-ws[2]!.end).toBeGreaterThan(0.1);
+    expect(ws[3]!.start-items[1]!.in).toBeGreaterThan(0.06);
+    // The segment's own edges stay tight.
+    expect(ws[0]!.start-items[0]!.in).toBeLessThan(0.06);
   });
   test('a hold keeps the pause after the line, never into the next word',()=>{
     const out=(hold?:number)=>buildCut(job,[{clip:'c1',from:0,to:2,...(hold?{hold}:{})}]).tracks['a-roll'][0]!.out;
@@ -68,5 +80,15 @@ describe('visible jumps',()=>{
     expect(visibleJumps(wide(buildCut(job,segs)),()=>({x:0.5,y:0.4}))).toHaveLength(0);
     const covered=buildCut(job,segs,{broll:[{id:'b',broll:'c2',clip:'c1',word:2,seconds:3,reason:'r'}]});
     expect(visibleJumps(wide(covered),moved)).toHaveLength(0);
+  });
+});
+
+describe('segment key',()=>{
+  test('pieces of one segment share a key; shots and other ids are their own',()=>{
+    expect(segmentKey('a-c1-109-110-0')).toBe(segmentKey('a-c1-111-113-0'));
+    expect(segmentKey('a-c1-85-92-4-c1')).toBe(segmentKey('a-c1-85-92-4'));
+    expect(segmentKey('a-c1-0-18-1')).not.toBe(segmentKey('a-c1-30-50-2'));
+    expect(segmentKey('a-my-clip-3-4-7')).toBe('my-clip#7');
+    expect(segmentKey('a-c1-shot-10')).toBe('a-c1-shot-10');
   });
 });

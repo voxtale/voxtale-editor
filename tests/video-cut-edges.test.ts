@@ -40,8 +40,8 @@ describe('frame rounding',()=>{
     expect(snapUp(2+0.005,FPS_30)).toBeCloseTo(2+frame,9);
   });
   test('every kept word sits whole inside its piece, at fast pace too',()=>{
-    // Word edges 5ms off frame boundaries, pauses just long enough to cut.
-    const words=Array.from({length:8},(_,i)=>({id:i,text:`w${i}`,start:1.005+i*0.8,end:1.495+i*0.8}));
+    // Word edges 5ms off frame boundaries, pauses just long enough to cut (inner breath + the least worth trimming).
+    const words=Array.from({length:8},(_,i)=>({id:i,text:`w${i}`,start:1.005+i*0.99,end:1.495+i*0.99}));
     const c=clip(words),doc=buildCut(jobOf(c),[{clip:'c1',from:0,to:7,pace:'fast'}]);
     const items=doc.tracks['a-roll'];
     expect(items.length).toBeGreaterThan(1);
