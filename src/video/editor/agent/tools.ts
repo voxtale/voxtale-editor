@@ -18,6 +18,7 @@ import {findRetakes,joinSound,quietTo,retakeText,saidTwice,speechIn,stressedWord
 import {AUDIO_MAX_SECONDS,AUDIO_RATE,stripTimes} from '@voxtale/frames';
 import type {Point} from '../../zoom';
 import type {EyeFinder,Eyes} from './eyes';
+import {BUNDLED_FONTS,bundledFontList} from '../../fonts';
 import {kitCss,type Face} from './kit';
 import {afterClose,buildCut,checkCut,clipOf,cutSound,faceAt,packTranscript,type BrollPlacement,type CaptionSpan,type ChapterPlacement,type GraphicPlacement,type Job,type JobClip,type MusicPlacement,type Segment,type TextPlacement,type TextVariant,isShotItem,segmentKey,BROLL_MAX,BROLL_MIN,FACE_GAP,SHOW_MAX,TRANSITION_SECONDS,speaking,syncOf} from './cut';
 import type {FrameHost} from './frames';
@@ -509,22 +510,25 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         why:z.string().max(120).optional().describe('hook / key idea / number …'),
       })).max(30),
       look:z.enum(CAPTION_PRESET_IDS as [CaptionPresetId,...CaptionPresetId[]]).optional().describe(`how captions look: ${Object.entries(CAPTION_PRESETS).map(([id,p])=>`${id} (${describeLook(p.style)})`).join('; ')}. Omit to keep the current look`),
-      position:z.enum(CAPTION_POSITIONS).optional().describe('where captions sit: auto (code puts them below the chin when there is room, else above the head, steady per shot; the default for talking heads), bottom, middle or top. Omit to keep the current position')},
-      run:async({spans,look,position})=>{
+      position:z.enum(CAPTION_POSITIONS).optional().describe('where captions sit: auto (code puts them below the chin when there is room, else above the head, steady per shot; the default for talking heads), bottom, middle or top. Omit to keep the current position'),
+      font:z.enum(BUNDLED_FONTS.map(f=>f.family) as [string,...string[]]).optional().describe(`caption font, shipped with the editor (renders the same on any machine): ${bundledFontList()}. The look's weight picks the nearest face; one-weight fonts ignore it. Omit to keep the current font`)},
+      run:async({spans,look,position,font})=>{
         if(!ws.segments.length)throw new Error('set a cut first');
         if(look&&ws.captionLookKept)throw new Error('the creator chose the caption look on the last cut; call again without look');
         if(position&&ws.captionLookKept)throw new Error('the creator chose the caption look and position on the last cut; call again without position');
+        if(font&&ws.captionLookKept)throw new Error('the creator chose the caption look and font on the last cut; call again without font');
         const style=ws.job.style;
         try {
           let cs=style.brand.captionStyle;
           if(look)cs=withCaptionPreset(cs,look);
           if(position)cs={...cs,position};
+          if(font)cs={...cs,font};
           if(cs!==style.brand.captionStyle)ws.job.style={...style,brand:{...style.brand,captionStyle:cs}};
           await change(ws,()=>{ws.captions=spans;});
         } catch(e){ws.job.style=style;throw e;}
         const caps=ws.doc!.tracks.captions;
-        const at=ws.job.style.brand.captionStyle.position;
-        return {text:caps.length?`${caps.length} caption lines, ${caps.reduce((n,c)=>n+c.end-c.start,0).toFixed(1)}s, position ${at}:\n${caps.map(c=>`${c.start.toFixed(1)}-${c.end.toFixed(1)}s${c.y!==undefined?` @${Math.round(c.y*100)}%`:''} ${c.text}`).join('\n')}`:'no captions in the cut'};
+        const {position:at,font:cf}=ws.job.style.brand.captionStyle;
+        return {text:caps.length?`${caps.length} caption lines, ${caps.reduce((n,c)=>n+c.end-c.start,0).toFixed(1)}s, ${cf?`font ${cf}, `:''}position ${at}:\n${caps.map(c=>`${c.start.toFixed(1)}-${c.end.toFixed(1)}s${c.y!==undefined?` @${Math.round(c.y*100)}%`:''} ${c.text}`).join('\n')}`:'no captions in the cut'};
       }}),
 
     defineTool({name:'set_zooms',description:`Replace the punch-ins. Only these lines zoom in on the speaker: the few that carry the video — the thesis, a number, a punchline, a turn in the argument. A zoom is stress; on every other line it is a tic. Code frames the face and holds the zoom for the line; none while a graphic is up. Jump cuts stay wide. Empty list = no zooms.`,

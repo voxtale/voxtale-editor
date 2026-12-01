@@ -1152,4 +1152,21 @@ leave \`look\` and \`position\` out.
 `],
 ];
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31)});
+const MERGE_V32:[old:string,text:string][]=[
+  [`the creator asks or the footage has no face. Once the creator chose the look,
+leave \`look\` and \`position\` out.
+`,`the creator asks or the footage has no face. Once the creator chose the look,
+leave \`look\`, \`position\` and \`font\` out.
+
+\`font\` on \`set_captions\`: fonts ship with the editor and render the same
+on any machine. Inter (default, 400-900), Montserrat (600-900, wide), Poppins
+(600-900, round), Oswald (600-700, condensed); one weight each: Bebas Neue and
+Anton (tall condensed, punchy hooks), Bangers (comic), Permanent Marker (hand
+drawn), Abril Fatface (display serif, calm or premium), Pixelify Sans (pixel
+art). The look's weight picks the nearest face. Offer two or three that fit
+the tone when the creator asks for another font; keep one font for the video.
+Graphics and cards use the same families by name.
+`],
+];
+
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32)});

@@ -51,7 +51,7 @@ bun install
 
 `bun install` runs `bun run setup`, which makes `.venv` (Python with OpenCV,
 through uv) for the face finder and the subject mask. The models
-(`models/`, YuNet and U2-Net-p) and the Pixelify Sans font ship in the
+(`models/`, YuNet and U2-Net-p) and the fonts (`fonts/`) ship in the
 repo. Run `bun run setup` again any time; it skips what is there and
 says what is missing.
 
@@ -240,8 +240,11 @@ MB, once. The agent's graphic code runs on your machine with network
 access: fine for your own agent on your own machine. Turn graphics off
 with `VOXTALE_GRAPHICS=off`.
 
-Fonts in `fonts/` (Inter, Pixelify Sans for pixel art; both OFL) load
-into every graphic.
+Fonts in `fonts/` load into every graphic and draw captions and cards the
+same on any machine: Inter, Montserrat, Poppins, Oswald, Bebas Neue, Anton,
+Bangers, Permanent Marker, Abril Fatface, Pixelify Sans (pixel art). Licences
+and sources: `THIRD_PARTY_NOTICES.md`; `tools/fetch-fonts.py` fetches them
+again at the pinned commit.
 
 For a locked render (Docker, network off), build the sandbox image:
 `bun run build:sandbox` (`tools/build-remotion-sandbox.sh`).

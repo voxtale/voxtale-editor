@@ -10,6 +10,7 @@ import {addFile,createStyle,learnedRules,listStyles,mustStyle,saveAnimation,save
 import {fetchReference,learnStyle} from '../styles/learn';
 import {decideStyleRule,loadProposals,proposeStyleRule,type StyleRule} from '../styles/style-rules';
 import {useStyle} from '../styles/use';
+import {bundledFontList} from '../../fonts';
 
 export interface StyleToolsHost {
   /** Style folders' root (the old global rules moved in). */
@@ -49,6 +50,7 @@ export function styleTools(h:StyleToolsHost):McpTool[] {
         return {text:[`${s.info.name} (${s.dir})${s.info.base?`, from preset ${s.info.base}`:''}`,'--- rules.md ---',s.rules.trim(),'---',
           s.info.measured?Object.entries(s.info.measured).map(([u,m])=>`Measured "${u}" (${m.videos.length} video(s)):\n${m.summary.map(l=>`- ${l}`).join('\n')}`).join('\n'):'Not measured: learn_style.',
           s.info.brand?`Brand: ${JSON.stringify(s.info.brand)}`:'No brand: add_style_file and set_brand.',
+          `Fonts shipped with the editor (set_captions font; graphics by name): ${bundledFontList()}.`,
           pending.length?`Waiting for the creator:\n${pending.map(ruleLine).join('\n')}`:''].filter(Boolean).join('\n')};
       }},
 

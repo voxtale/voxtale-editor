@@ -13,6 +13,7 @@ import {
   shown,textContent,toSrt,textLook,textPosition,pipBox,transitionJoins,zoomKeysBetween,
   SETTLE_BACK,splitBoxes,stackBoxes,coverRegion,companionSources,speechSounds,clipLut,parseCube,pictureSource,writeCube,LUT_SIZE,type Easing,type EditDoc,type MotionTrack,type Reframe,trackAt,type LoudnessLevel,type MaskObject,type ZoomKey,type ZoomProperty,
 } from '@voxtale/editdoc';
+import {bundledFont} from './fonts';
 import {run} from './media';
 import {encodeArgs,machineEncoder,muxTag,SOFTWARE,type VideoEncoder} from './encoders';
 import {assBusy,copyArgs,copyCandidates,copyRange,copyableSource,mixedChunks,packetProbeArgs,parsePackets,parseSourceProbe,sourceProbeArgs,type CopyPart} from './fast-copy';
@@ -394,24 +395,13 @@ function assTime(seconds:number):string {
 }
 
 /**
- * Faces of the fonts shipped in apps/editor-mcp/fonts, by weight: the name
- * libass knows each by, and whether it needs the bold flag. libass matches a
- * font by its own family name, so Inter Black is "Inter Black", not Inter at
- * weight 900 (that draws Inter Bold).
- */
-const BUNDLED_FACES:Record<string,Record<number,[name:string,bold:boolean]>>={
-  inter:{400:['Inter',false],500:['Inter Medium',false],600:['Inter SemiBold',false],700:['Inter',true],800:['Inter ExtraBold',false],900:['Inter Black',false]},
-  'pixelify sans':{400:['Pixelify Sans',false]},
-};
-
-/**
  * ASS font tags (\fn, \b) that draw `family` at `weight`. A shipped family
  * takes its nearest face (never a faked bold). Any other font gets regular or
  * bold only: asking libass for 800/900 by number makes it pick condensed or
  * italic faces (Avenir Next Bold Italic, Helvetica Neue Condensed Black).
  */
 export function assFont(family:string,weight:number):string {
-  const faces=BUNDLED_FACES[family.trim().toLowerCase()];
+  const faces=bundledFont(family)?.faces;
   if(!faces)return `\\fn${family}\\b${weight>=600?1:0}`;
   const near=Object.keys(faces).map(Number).sort((a,b)=>Math.abs(a-weight)-Math.abs(b-weight)||b-a)[0]!;
   const [name,bold]=faces[near]!;

@@ -44,7 +44,7 @@ Staged CLI workflow: [docs/usage.md](docs/usage.md).
 | `src/native/` | Face finder and subject mask bridge (Python in `.venv`), start-up check |
 | `packages/editdoc` | `@voxtale/editdoc`: edit document types, validation, exports (OTIO, FCPXML) |
 | `packages/frames` | `@voxtale/frames`: filmstrips, frames, voice checks from local files |
-| `apps/editor-mcp` | The MCP server entry and bundled fonts (Inter, Pixelify Sans) |
+| `apps/editor-mcp` | The MCP server entry and bundled fonts (Inter, Montserrat, Poppins, Oswald, display faces; see `THIRD_PARTY_NOTICES.md`) |
 | `voxtale_native/` | Python face finder (OpenCV YuNet) and subject mask (U2-Net-p, for text behind the speaker); `models/` holds both models (in git) |
 | `tests/` | Unit tests (`bun test tests`) |
 | `bench/agenticvbench/` | Bench harness scripts only (no results, no media) |

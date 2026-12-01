@@ -1,5 +1,6 @@
-// Skill v29/v30/v31 wiring, and the registry check: every tool the skill or the local
+// Skill v29-v32 wiring, and the registry check: every tool the skill or the local
 // guide names is registered with the agent or served by the local MCP.
+import {BUNDLED_FONTS} from '../src/video/fonts';
 import {describe,expect,test} from 'bun:test';
 import {clipRefSchema} from '@voxtale/editdoc';
 import {AGENT_SKILL_PROMPT_ID} from '../src/video/editor/agent/skill';
@@ -31,16 +32,19 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
-describe('skill v31',()=>{
-  test('is the active editor skill, on top of v30, which stays registered',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(31);
-    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,31));
+describe('skill v32',()=>{
+  test('is the active editor skill, on top of v31 and v30, which stay registered',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(32);
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,32));
+    expect(promptTextVersion(AGENT_SKILL_PROMPT_ID,31)).not.toContain('`font` on `set_captions`');
     const v30=promptTextVersion(AGENT_SKILL_PROMPT_ID,30);
     expect(v30).toContain('pauses over 0.3 s go');
     const t=promptText(AGENT_SKILL_PROMPT_ID);
     expect(t).not.toContain('pauses over 0.3 s go');
     expect(t).toContain('pauses over about half a second go');
     expect(t).toContain('`position` on `set_captions`');
+    expect(t).toContain('`font` on `set_captions`');
+    for(const f of BUNDLED_FONTS)expect(t).toContain(f.family);
     const v29=promptTextVersion(AGENT_SKILL_PROMPT_ID,29);
     expect(v29).not.toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,28));
     expect(v29).toContain('place_logo');

@@ -1,10 +1,13 @@
 // Caption fonts (libass face per weight) and caption position (auto: clear of the face).
 import {afterAll,describe,expect,test} from 'bun:test';
+import {existsSync} from 'node:fs';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {captionRoom,captionStyleSchema,clipRefSchema,withCaptionPreset} from '@voxtale/editdoc';
 import {assFont,assScript} from '../src/video/render-edit';
+import {BUNDLED_FONTS} from '../src/video/fonts';
+import {fontFace} from '../src/video/editor/agent/sandbox/remotion/scenes/root';
 import {chooseCaptionY} from '../src/video/editor/agent/caption-place';
 import {buildCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import type {FrameHost} from '../src/video/editor/agent/frames';
@@ -24,6 +27,22 @@ describe('caption font faces',()=>{
   });
   test('a shipped family without the weight takes its nearest face, never a faked bold',()=>{
     expect(assFont('Pixelify Sans',900)).toBe('\\fnPixelify Sans\\b0');
+  });
+  test('every bundled font maps each weight to its own face, and the file ships',()=>{
+    expect(assFont('Montserrat',900)).toBe('\\fnMontserrat Black\\b0');
+    expect(assFont('Montserrat',700)).toBe('\\fnMontserrat\\b1');
+    expect(assFont('poppins',800)).toBe('\\fnPoppins ExtraBold\\b0');
+    expect(assFont('Oswald',900)).toBe('\\fnOswald\\b1');
+    expect(assFont('Oswald',600)).toBe('\\fnOswald SemiBold\\b0');
+    expect(assFont('Bebas Neue',900)).toBe('\\fnBebas Neue\\b0');
+    expect(assFont('Abril Fatface',800)).toBe('\\fnAbril Fatface\\b0');
+    const dir=join(import.meta.dir,'..','apps/editor-mcp/fonts');
+    const style:Record<number,string>={400:'Regular',500:'Medium',600:'SemiBold',700:'Bold',800:'ExtraBold',900:'Black'};
+    for(const f of BUNDLED_FONTS)for(const w of Object.keys(f.faces).map(Number)) {
+      const file=`${f.family.replace(/ /g,'')}-${style[w]}.ttf`;
+      expect(existsSync(join(dir,file))).toBe(true);
+      expect(fontFace(file)).toMatchObject({family:f.family,weight:w});
+    }
   });
   test('other fonts get regular or bold, never a weight number libass maps to condensed or italic',()=>{
     expect(assFont('Avenir Next',900)).toBe('\\fnAvenir Next\\b1');
@@ -143,10 +162,18 @@ describe('set_captions position',()=>{
     await call('set_captions',{spans:segments,look:'clean'});
     expect(ws.job.style.brand.captionStyle).toMatchObject({position:'middle',weight:600});
   });
+  test('font: a bundled family, kept across a look change, drawn by its face',async()=>{
+    const {ws,call}=await start();
+    expect(await call('set_captions',{spans:segments,font:'Montserrat'})).toContain('font Montserrat');
+    await call('set_captions',{spans:segments,look:'bold'});
+    expect(ws.job.style.brand.captionStyle).toMatchObject({font:'Montserrat',weight:900});
+    expect(assScript(ws.doc!,30)).toContain('\\fnMontserrat Black\\b0');
+  });
   test('the creator owns it once chosen',async()=>{
     const {ws,call}=await start(true);
     await expect(call('set_captions',{spans:segments,position:'top'})).rejects.toThrow(/creator chose/);
     expect(ws.job.style.brand.captionStyle.position).toBe('auto');
+    await expect(call('set_captions',{spans:segments,font:'Anton'})).rejects.toThrow(/creator chose/);
     await call('set_captions',{spans:segments});
   });
 });
