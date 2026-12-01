@@ -304,10 +304,45 @@ export function textContent(item: { text: string; subtext?: string | undefined }
   return item.subtext ? `${item.text}\n${item.subtext}` : item.text;
 }
 
-/** Where captions sit when the doc shows any, else null. */
+/** Where captions sit when the doc shows any, else null. "auto" reads as the side most lines took. */
 export function captionPlacement(doc: EditDoc): string | null {
   const { brand, pace } = doc.styleRef.snapshot;
-  return pace.captions !== "off" && doc.tracks.captions.length ? brand.captionStyle.position : null;
+  if (pace.captions === "off" || !doc.tracks.captions.length) return null;
+  const p = brand.captionStyle.position;
+  if (p !== "auto") return p;
+  const ys = doc.tracks.captions.flatMap((c) => (c.y === undefined ? [] : [c.y]));
+  return ys.filter((y) => y < 0.5).length * 2 > ys.length ? "top" : "bottom";
+}
+
+/** Caption line height, in font sizes. */
+export const CAPTION_LINE_HEIGHT = 1.3;
+
+/** Lines a caption shows: one for looks that follow the voice, else its text's lines. */
+export function captionLineCount(c: { text: string; wordStarts?: number[] }, look: Pick<CaptionLook, "uppercase" | "animation">): number {
+  if (look.animation !== "none" && captionWords(c, 0)) return 1;
+  return Math.max(1, captionText(c.text, look).split("\n").filter((l) => l.trim()).length);
+}
+
+/**
+ * Vertical room captions may use, fractions of the frame height: block top
+ * no higher than `top`, block bottom no lower than `floor`. `bottom` is where
+ * a "bottom" block ends. Portrait: Shorts/Reels/TikTok cover the lower
+ * quarter and the top tenth with their own UI.
+ */
+export function captionRoom(look: Pick<CaptionLook, "fontSize">, canvas: { width: number; height: number }): { top: number; bottom: number; floor: number } {
+  const { width: W, height: H } = canvas;
+  if (H > W) return { top: 0.1, bottom: 0.72, floor: 0.8 };
+  const edge = (look.fontSize * 2) / H;
+  return { top: edge, bottom: 1 - edge, floor: 1 - edge };
+}
+
+/** Top of a caption block of `n` lines, px: at its own `y` (block centre) when code placed it, else by the look's position. */
+export function captionTop(look: Pick<CaptionLook, "fontSize" | "position">, canvas: { width: number; height: number }, n: number, y?: number): number {
+  const H = canvas.height, h = n * look.fontSize * CAPTION_LINE_HEIGHT;
+  if (y !== undefined) return y * H - h / 2;
+  if (look.position === "top") return look.fontSize * 2;
+  if (look.position === "center") return H / 2 - h / 2;
+  return captionRoom(look, canvas).bottom * H - h;
 }
 
 export interface CaptionLook {
@@ -375,7 +410,7 @@ export function captionLook(doc: EditDoc): CaptionLook {
     color: c.color,
     highlightColor: c.highlight,
     backgroundColor: c.box === "none" ? "none" : c.background,
-    position: c.position === "middle" ? "center" : c.position,
+    position: c.position === "middle" ? "center" : c.position === "auto" ? "bottom" : c.position,
     fontWeight: c.weight,
     uppercase: c.case === "upper",
     strokeColor: c.strokeColor,

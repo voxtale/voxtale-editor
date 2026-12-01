@@ -274,6 +274,12 @@ export const captionItemSchema = z.object({
    * a different count (the creator rewrote the line) shows the line whole.
    */
   wordStarts: z.array(z.number().min(0).max(600)).max(40).optional(),
+  /**
+   * Centre of the caption block, a fraction of the frame height, when the
+   * caption style's position is "auto": code puts the line clear of the
+   * speaker's face. Unset = the style's named position.
+   */
+  y: z.number().min(0).max(1).optional(),
 }).strict();
 const TEXT_TEMPLATES = ["lowerThird", "chapter", "callout", "title"] as const;
 const TEXT_POSITIONS = ["auto", "top", "bottom", "left", "right", "center"] as const;

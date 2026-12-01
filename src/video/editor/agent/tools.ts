@@ -8,7 +8,7 @@ import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {StackSpan} from '../../live/stack';
 import {z} from 'zod/v4';
-import {BEAT_CONFIDENCE_MIN,CAPTION_PRESETS,CAPTION_PRESET_IDS,PIP_CORNERS,TRANSITION_KINDS,ZOOM_CURVES,VARIANTS_MAX,MASK_OBJECTS_MAX,fixedWord,keepCreatorItems,keepText,withCaptionPreset,type CaptionPresetId,type EditDoc,type GraphicItem,type KeepReport,type WordFix} from '@voxtale/editdoc';
+import {BEAT_CONFIDENCE_MIN,CAPTION_POSITIONS,CAPTION_PRESETS,CAPTION_PRESET_IDS,PIP_CORNERS,TRANSITION_KINDS,ZOOM_CURVES,VARIANTS_MAX,MASK_OBJECTS_MAX,fixedWord,keepCreatorItems,keepText,withCaptionPreset,type CaptionPresetId,type EditDoc,type GraphicItem,type KeepReport,type WordFix} from '@voxtale/editdoc';
 import {footageText,rankFootage,rankText,screenActivity,screenSummary,shownMeanwhile} from './footage';
 import {deliveryOf,deliveryTable} from '../../delivery';
 import {groupLevels,levelGains,speechLevel} from '../../levels';
@@ -17,7 +17,7 @@ import {CLEAN_FIELD} from './levels-sfx-skill-text';
 import {findRetakes,joinSound,quietTo,retakeText,saidTwice,speechIn,stressedWords,voiceOf,wordEdge,type Voice} from '../../voice';
 import {AUDIO_MAX_SECONDS,AUDIO_RATE,stripTimes} from '@voxtale/frames';
 import type {Point} from '../../zoom';
-import type {EyeFinder} from './eyes';
+import type {EyeFinder,Eyes} from './eyes';
 import {kitCss,type Face} from './kit';
 import {afterClose,buildCut,checkCut,clipOf,cutSound,faceAt,packTranscript,type BrollPlacement,type CaptionSpan,type ChapterPlacement,type GraphicPlacement,type Job,type JobClip,type MusicPlacement,type Segment,type TextPlacement,type TextVariant,isShotItem,segmentKey,BROLL_MAX,BROLL_MIN,FACE_GAP,SHOW_MAX,TRANSITION_SECONDS,speaking,syncOf} from './cut';
 import type {FrameHost} from './frames';
@@ -82,7 +82,7 @@ export interface Workspace {
   picker?:ObjectPicker;
   /** pick_object calls so far (names its files). */
   picks?:number;
-  eyeCache?:Map<string,Point|null>;
+  eyeCache?:Map<string,Eyes|null>;
   /** Saves so far, and the save the agent last watched the cut at. */
   edits?:number;
   watchedAt?:number;
@@ -179,20 +179,36 @@ export async function matchLevels(ws:Workspace):Promise<number> {
   return ws.doc.tracks['a-roll'].filter(i=>!isShotItem(i)&&i.gainDb!==0).length;
 }
 
+/** Face box found with the eyes nearest source second `t` of a clip (the cut-edge frames), within FACE_REACH. */
+const FACE_REACH=10;
+export function cachedFace(cache:Map<string,Eyes|null>|undefined,clip:string,t:number):Face|undefined {
+  let best:Face|undefined,d=FACE_REACH;
+  for(const [k,e] of cache??[]) {
+    if(!e?.box)continue;
+    const at=k.lastIndexOf('@');
+    if(k.slice(0,at)!==clip)continue;
+    const dt=Math.abs(Number(k.slice(at+1))-t);
+    if(dt<=d){d=dt;best=e.box;}
+  }
+  return best;
+}
+
 /** Look up the eyes on each a-roll item's first and last frame not seen yet; true when any were found. */
 async function findEyes(ws:Workspace,doc:EditDoc):Promise<boolean> {
   if(!ws.eyes)return false;
   const cache=ws.eyeCache??=new Map();
   const want=new Map<string,number[]>();
   for(const i of doc.tracks['a-roll'].filter(i=>!isShotItem(i)))for(const t of [i.in,Math.max(i.in,i.out-0.05)]) {
-    if(cache.has(eyeKey(i.clipId,t)))continue;
+    // Seen: a miss, or eyes with their face box (eyes saved before boxes were kept are asked again once).
+    const e=cache.get(eyeKey(i.clipId,t));
+    if(e===null||e?.box)continue;
     cache.set(eyeKey(i.clipId,t),null);
     want.set(i.clipId,[...(want.get(i.clipId)??[]),t]);
   }
   let found=false;
   for(const [clip,times] of want) {
     const c=clipOf(ws.job,clip);
-    const eyes=await ws.eyes(c.ref.hash,times).catch(()=>[] as (Point|null)[]);
+    const eyes=await ws.eyes(c.ref.hash,times).catch(()=>[] as (Eyes|null)[]);
     times.forEach((t,k)=>{const e=eyes[k];if(e){cache.set(eyeKey(clip,t),e);found=true;}});
   }
   return found;
@@ -204,6 +220,7 @@ export async function save(ws:Workspace):Promise<void> {
     ...(ws.sfx?{sfx:ws.sfx}:{}),...(ws.grades?{grades:ws.grades}:{}),...(ws.clipSettings?{clipSettings:ws.clipSettings}:{}),...(ws.syncGroups?{multicam:{...ws.syncGroups,...ws.angles}}:{}),...(ws.logo?{logo:{ref:ws.logo.ref,items:ws.logo.items}}:{}),
     ...(ws.frame?{frame:{aspect:ws.frame.aspect}}:{}),...(ws.reframes?{reframes:ws.reframes}:{}),...(ws.stacks?{stacks:ws.stacks}:{}),...(ws.motionTracks?{motionTracks:ws.motionTracks}:{}),
     eyesAt:(clip,t)=>ws.eyeCache?.get(eyeKey(clip,t))??undefined,
+    faceAt:(clip,t)=>cachedFace(ws.eyeCache,clip,t),
     edge:(clip,t,side,limit,other)=>{const v=ws.voices?.get(clip);return v?wordEdge(v,t,side,limit,other):t;},
     quiet:(clip,t,side,limit)=>{const v=ws.voices?.get(clip);return v?quietTo(v,t,side,limit):limit;},
     levels:clip=>ws.soundLevels?.get(clip)??undefined});
@@ -491,17 +508,23 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         clip:z.string(),from:z.number().int().describe('first word id (inclusive)'),to:z.number().int().describe('last word id (inclusive)'),
         why:z.string().max(120).optional().describe('hook / key idea / number …'),
       })).max(30),
-      look:z.enum(CAPTION_PRESET_IDS as [CaptionPresetId,...CaptionPresetId[]]).optional().describe(`how captions look: ${Object.entries(CAPTION_PRESETS).map(([id,p])=>`${id} (${describeLook(p.style)})`).join('; ')}. Omit to keep the current look`)},
-      run:async({spans,look})=>{
+      look:z.enum(CAPTION_PRESET_IDS as [CaptionPresetId,...CaptionPresetId[]]).optional().describe(`how captions look: ${Object.entries(CAPTION_PRESETS).map(([id,p])=>`${id} (${describeLook(p.style)})`).join('; ')}. Omit to keep the current look`),
+      position:z.enum(CAPTION_POSITIONS).optional().describe('where captions sit: auto (code puts them below the chin when there is room, else above the head, steady per shot; the default for talking heads), bottom, middle or top. Omit to keep the current position')},
+      run:async({spans,look,position})=>{
         if(!ws.segments.length)throw new Error('set a cut first');
         if(look&&ws.captionLookKept)throw new Error('the creator chose the caption look on the last cut; call again without look');
+        if(position&&ws.captionLookKept)throw new Error('the creator chose the caption look and position on the last cut; call again without position');
         const style=ws.job.style;
         try {
-          if(look)ws.job.style={...style,brand:{...style.brand,captionStyle:withCaptionPreset(style.brand.captionStyle,look)}};
+          let cs=style.brand.captionStyle;
+          if(look)cs=withCaptionPreset(cs,look);
+          if(position)cs={...cs,position};
+          if(cs!==style.brand.captionStyle)ws.job.style={...style,brand:{...style.brand,captionStyle:cs}};
           await change(ws,()=>{ws.captions=spans;});
         } catch(e){ws.job.style=style;throw e;}
         const caps=ws.doc!.tracks.captions;
-        return {text:caps.length?`${caps.length} caption lines, ${caps.reduce((n,c)=>n+c.end-c.start,0).toFixed(1)}s:\n${caps.map(c=>`${c.start.toFixed(1)}-${c.end.toFixed(1)}s ${c.text}`).join('\n')}`:'no captions in the cut'};
+        const at=ws.job.style.brand.captionStyle.position;
+        return {text:caps.length?`${caps.length} caption lines, ${caps.reduce((n,c)=>n+c.end-c.start,0).toFixed(1)}s, position ${at}:\n${caps.map(c=>`${c.start.toFixed(1)}-${c.end.toFixed(1)}s${c.y!==undefined?` @${Math.round(c.y*100)}%`:''} ${c.text}`).join('\n')}`:'no captions in the cut'};
       }}),
 
     defineTool({name:'set_zooms',description:`Replace the punch-ins. Only these lines zoom in on the speaker: the few that carry the video — the thesis, a number, a punchline, a turn in the argument. A zoom is stress; on every other line it is a tic. Code frames the face and holds the zoom for the line; none while a graphic is up. Jump cuts stay wide. Empty list = no zooms.`,

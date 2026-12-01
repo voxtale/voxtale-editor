@@ -26,7 +26,7 @@ import {transcribe} from '../../transcript';
 import type {Point} from '../../zoom';
 import type {Job,JobClip} from '../agent/cut';
 import type {StyleUse} from '../styles/use';
-import {eyeFinder} from '../agent/eyes';
+import {eyeFinder,type Eyes} from '../agent/eyes';
 import {localFrames,type FrameHost,type HtmlRenderer} from '../agent/frames';
 import {ff} from '../agent/look';
 import {jobTools,newJob,newWorkspace,styleFor,understandClips} from '../agent/session';
@@ -308,7 +308,7 @@ export async function labelFootage(a:At,job:Job,sources:Record<string,string>,vi
 }
 
 /** What the editor keeps in memory between calls that save() does not write: edit count, last watch, caption look, eyes found. */
-interface Session {edits?:number;watchedAt?:number;watchAsked?:boolean;captionLookKept?:boolean;eyes?:[string,Point|null][]}
+interface Session {edits?:number;watchedAt?:number;watchAsked?:boolean;captionLookKept?:boolean;eyes?:[string,Eyes|null][]}
 
 const readJson=async<T>(f:string,empty:T):Promise<T>=>existsSync(f)?JSON.parse(await readFile(f,'utf8')):empty;
 

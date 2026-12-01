@@ -9,7 +9,7 @@ import {ffmpegPath,ffprobePath} from './ffmpeg-path';
 import {mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {
-  CAPTION_DIM,CAPTION_POP,captionLook,captionPlacement,captionText,captionWords,cutFade,dbToVolume,duckPoints,lanes,limiterCeiling,loudnessGain,mixSpeech,parseLoudness,
+  CAPTION_DIM,CAPTION_LINE_HEIGHT,CAPTION_POP,captionLineCount,captionTop,captionLook,captionPlacement,captionText,captionWords,cutFade,dbToVolume,duckPoints,lanes,limiterCeiling,loudnessGain,mixSpeech,parseLoudness,
   shown,textContent,toSrt,textLook,textPosition,pipBox,transitionJoins,zoomKeysBetween,
   SETTLE_BACK,splitBoxes,stackBoxes,coverRegion,companionSources,speechSounds,clipLut,parseCube,pictureSource,writeCube,LUT_SIZE,type Easing,type EditDoc,type MotionTrack,type Reframe,trackAt,type LoudnessLevel,type MaskObject,type ZoomKey,type ZoomProperty,
 } from '@voxtale/editdoc';
@@ -23,7 +23,7 @@ export const SAMPLE_RATE=48000;
 const VOLUME_STEP=64;
 /** ASS font size per CSS pixel: libass sizes by ascender+descender, CSS by em (Inter's ratio). */
 const ASS_FONT_SCALE=1.21;
-const TEXT_LINE_HEIGHT=1.2,CAPTION_LINE_HEIGHT=1.3,BOX_PAD=10;
+const TEXT_LINE_HEIGHT=1.2,BOX_PAD=10;
 
 export interface RenderEditOptions {
   doc:EditDoc;
@@ -393,6 +393,31 @@ function assTime(seconds:number):string {
   return `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${String(cs%100).padStart(2,'0')}`;
 }
 
+/**
+ * Faces of the fonts shipped in apps/editor-mcp/fonts, by weight: the name
+ * libass knows each by, and whether it needs the bold flag. libass matches a
+ * font by its own family name, so Inter Black is "Inter Black", not Inter at
+ * weight 900 (that draws Inter Bold).
+ */
+const BUNDLED_FACES:Record<string,Record<number,[name:string,bold:boolean]>>={
+  inter:{400:['Inter',false],500:['Inter Medium',false],600:['Inter SemiBold',false],700:['Inter',true],800:['Inter ExtraBold',false],900:['Inter Black',false]},
+  'pixelify sans':{400:['Pixelify Sans',false]},
+};
+
+/**
+ * ASS font tags (\fn, \b) that draw `family` at `weight`. A shipped family
+ * takes its nearest face (never a faked bold). Any other font gets regular or
+ * bold only: asking libass for 800/900 by number makes it pick condensed or
+ * italic faces (Avenir Next Bold Italic, Helvetica Neue Condensed Black).
+ */
+export function assFont(family:string,weight:number):string {
+  const faces=BUNDLED_FACES[family.trim().toLowerCase()];
+  if(!faces)return `\\fn${family}\\b${weight>=600?1:0}`;
+  const near=Object.keys(faces).map(Number).sort((a,b)=>Math.abs(a-weight)-Math.abs(b-weight)||b-a)[0]!;
+  const [name,bold]=faces[near]!;
+  return `\\fn${name}\\b${bold?1:0}`;
+}
+
 /** ASS has no escape for braces or backslashes; swap them for look-alikes. */
 const assText=(s:string)=>s.replace(/\\/g,'⧵').replace(/\{/g,'(').replace(/\}/g,')');
 
@@ -416,7 +441,7 @@ export function assScript(doc:EditDoc,fps:number):string {
     const lh=look.fontSize*TEXT_LINE_HEIGHT;
     const lines=text.split('\n');
     const fill=assColor(look.color);
-    let tags=`\\fn${look.fontFamily}\\fs${(look.fontSize*ASS_FONT_SCALE).toFixed(1)}\\b${look.fontWeight}\\c${fill.color}\\1a${fill.alpha}`;
+    let tags=`${assFont(look.fontFamily,look.fontWeight)}\\fs${(look.fontSize*ASS_FONT_SCALE).toFixed(1)}\\c${fill.color}\\1a${fill.alpha}`;
     let style='Plain';
     if(look.backgroundColor) {style='Box';tags+=box(look,lh,look.backgroundColor);}
     else if(look.shadowColor) {
@@ -447,25 +472,24 @@ export function assScript(doc:EditDoc,fps:number):string {
     const fill=assColor(look.color);
     const boxed=look.backgroundColor!=='none';
     const hl=assColor(look.highlightColor),stroke=assColor(look.strokeColor);
-    const font=`\\fn${look.fontFamily}\\fs${(look.fontSize*ASS_FONT_SCALE).toFixed(1)}\\b${look.fontWeight}\\c${fill.color}\\1a${fill.alpha}`;
+    const font=`${assFont(look.fontFamily,look.fontWeight)}\\fs${(look.fontSize*ASS_FONT_SCALE).toFixed(1)}\\c${fill.color}\\1a${fill.alpha}`;
     // No box: an outline and a soft shadow keep the letters readable on any picture.
     const edge=`\\bord${look.strokeWidth.toFixed(1)}\\3c${stroke.color}\\3a&H00&\\shad${(look.shadow/4).toFixed(1)}\\4c&H000000&\\4a&H80&`;
     const tags=font+(boxed?box(look,lh,look.backgroundColor):edge);
     const style=boxed?'Box':'Plain';
     const dim=`&H${Math.round(255*(1-CAPTION_DIM)).toString(16).toUpperCase().padStart(2,'0')}&`;
     const pop=Math.round(CAPTION_POP.scale*100),popMs=Math.round(CAPTION_POP.seconds*1000);
-    // Portrait bottom ends at 72% height: Shorts/Reels/TikTok cover the lower quarter with their own UI.
-    const bottom=(n:number)=>H>W?H*0.72-n*lh:H-look.fontSize*2-n*lh;
-    const baseY=(n:number)=>look.position==='top'?look.fontSize*2:look.position==='center'?H/2-n*lh/2:bottom(n);
+    // Named positions keep clear of the platforms' own UI (captionRoom); "auto" lines carry their own y.
+    const baseY=(c:{y?:number|undefined},n:number)=>captionTop(look,{width:W,height:H},n,c.y);
     for(const c of shown(doc.tracks.captions)) {
       const at=c.wordStarts,moving=look.animation!=='none'&&at&&captionWords(c,0);
       if(!moving) {
         const lines=captionText(c.text,look).split('\n').map(l=>l.trim()).filter(Boolean);
-        events.push({...span(c.start,c.end),layer:1,style,tags,lines:lines.map((text,i)=>({text,x:W/2,y:baseY(lines.length)+i*lh+lh/2}))});
+        events.push({...span(c.start,c.end),layer:1,style,tags,lines:lines.map((text,i)=>({text,x:W/2,y:baseY(c,lines.length)+i*lh+lh/2}))});
         continue;
       }
       // One event per spoken word: the line as it looks while that word is said.
-      const y=baseY(1)+lh/2;
+      const y=baseY(c,1)+lh/2;
       at.forEach((t,k)=>{
         const when=span(c.start+t,k+1<at.length?c.start+at[k+1]!:c.end);
         if(when.end<=when.start)return;

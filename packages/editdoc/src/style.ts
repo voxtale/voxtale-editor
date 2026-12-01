@@ -9,6 +9,9 @@ export const cssColor = z.string().trim().regex(/^(#[0-9a-fA-F]{6}|rgba?\(\s*[\d
 /** A font weight, in hundreds. */
 export const fontWeight = z.number().int().min(100).max(900).multipleOf(100);
 
+/** Where captions sit. "auto": clear of the speaker's face, chosen by code per shot. */
+export const CAPTION_POSITIONS = ["auto", "bottom", "middle", "top"] as const;
+
 export const captionStyleSchema = z.object({
   size: z.number().min(16).max(160).default(64),       // px at 1080 tall
   weight: fontWeight.default(800),
@@ -16,7 +19,8 @@ export const captionStyleSchema = z.object({
   highlight: hex.default("#FFB020"),
   background: cssColor.default("rgba(0,0,0,0.45)"),
   font: name.optional(),                              // unset = the brand's body font
-  position: z.enum(["bottom", "middle", "top"]).default("bottom"),
+  /** "auto": below the speaker's chin when there is room, else above the head (code reads the face per shot). */
+  position: z.enum(CAPTION_POSITIONS).default("auto"),
   maxWords: z.number().int().min(1).max(12).default(7),
   maxChars: z.number().int().min(10).max(120).default(42),
   maxWordsPerSecond: z.number().min(1).max(8).default(4.5), // reading-speed limit

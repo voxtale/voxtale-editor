@@ -3,6 +3,7 @@
 // The agent picks words; code snaps, pads and validates (Timeline-Bench: never let the
 // agent's own "done" be the judge).
 import {placeLogos,type LogoPlacement} from './logo';
+import {placeCaptions} from './caption-place';
 import {planZoom,reframeFor,type EyesAt} from '../../zoom';
 import type {StoryClip} from '../../story-edit';
 import {planAudio,type MusicCues,type SfxHit} from '../../audio';
@@ -149,6 +150,8 @@ export interface Overlays {wordFixes?:WordFix[];graphics?:GraphicPlacement[];cap
   multicam?:Multicam;
   /** Eyes at a source time, for zoom's eye match; the index's face stands in without it. */
   eyesAt?:EyesAt;
+  /** Face box at a source second when the index has none (found with the eyes); places "auto" captions. */
+  faceAt?:(clip:string,t:number)=>Face|undefined;
   /** The brand logo (place_logo): its image clip and where and when it shows. */
   logo?:{ref:ClipRef;items:LogoPlacement[]};
   /** Output frame shape (set_frame): "9:16", "1:1"...; absent = the main clip's shape. */
@@ -438,7 +441,9 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
   const audio=planAudio(doc,musicCues(job,doc,o.music),o.sfx&&sfxHits(job,doc,o.sfx));
   doc={...doc,tracks:{...doc.tracks,music:audio.music,sfx:audio.sfx},mix:{...doc.mix,...audio.mix}};
   if(o.logo?.items.length)doc={...doc,logos:placeLogos(job,doc,o.logo.ref,o.logo.items)};
-  return parseEditDoc(withMotionTracks(applyMulticam(applyStacks(doc,o.stacks),job,o.multicam),o.motionTracks)).doc;
+  const built=parseEditDoc(withMotionTracks(applyMulticam(applyStacks(doc,o.stacks),job,o.multicam),o.motionTracks)).doc;
+  // Captions on "auto" sit clear of the face on screen, so after every picture change above.
+  return placeCaptions(built,(clip,at)=>{const c=job.clips.find(x=>x.ref.id===clip);return (c&&faceAt(c,at))??o.faceAt?.(clip,at);});
 }
 
 /**

@@ -1129,4 +1129,27 @@ const MERGE_V30:[old:string,text:string][]=[
 `],
 ];
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30)});
+/**
+ * v31: caption position (set_captions position, auto clear of the face) and
+ * the fast pace line as cut.ts now trims (c9fb5fa).
+ */
+const MERGE_V31:[old:string,text:string][]=[
+  [`- \`pace: "fast"\`: sentences run together; pauses over 0.3 s go. For the
+  hook,`,`- \`pace: "fast"\`: sentences run together at the segment's edges; inside
+  it, pauses over about half a second go and each cut keeps a breath. For the
+  hook,`],
+  [`time only for a few words that hit hard. The look sets line length too, so
+spans re-flow. Keep one look for the whole video.
+`,`time only for a few words that hit hard. The look sets line length too, so
+spans re-flow. Keep one look for the whole video.
+
+\`position\` on \`set_captions\`: \`auto\` (default) puts captions below the
+chin when there is room, else above the head, never over the eyes or mouth;
+code reads the face per shot and zoom, and holds one place while it still
+fits. \`bottom\`, \`middle\` or \`top\` pin them. Use a fixed one only when
+the creator asks or the footage has no face. Once the creator chose the look,
+leave \`look\` and \`position\` out.
+`],
+];
+
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31)});

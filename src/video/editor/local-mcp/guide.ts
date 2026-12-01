@@ -112,7 +112,9 @@ a-roll, b-roll, graphics, text, captions.
   the picture fades from and to nothing (a-roll over black) at the item's
   ends. Use the editor's opacity fade.
 - captions: \`text\` shown over [start,end); \`wordStarts\` = seconds from
-  start of each word, for word-by-word looks. The look is in
+  start of each word, for word-by-word looks; \`y\` = centre of the line
+  as a fraction of the frame height when the position is "auto" (placed
+  clear of the face). The look is in
   \`styleRef.snapshot.brand.captionStyle\`. If the target editor has no
   caption track, use export_timeline's SRT or burn them in.
 - text: on-screen cards: \`template\` (title, callout, lowerThird, chapter),
