@@ -3,7 +3,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pipBox,newEditDoc,parseEditDoc,renderClipHashes,STYLE_PRESETS,type ClipRef,type EditDoc} from '@voxtale/editdoc';
-import {assScript,keyedExpr,MissingMediaError,planRender,renderEditDoc,subjectSpans,type SubjectMasker} from '../src/video/render-edit';
+import {assScript,keyedExpr,MissingMediaError,planRender,renderEditDoc,subjectSpans,videoChunkArgs,type SubjectMasker} from '../src/video/render-edit';
 
 const hasFfmpeg=Bun.spawnSync(['ffmpeg','-version']).exitCode===0;
 const fps={num:30,den:1};
@@ -278,4 +278,15 @@ describe.skipIf(!hasFfmpeg)('renderEditDoc',()=>{
     const lit=(b:Uint8Array)=>b.filter(x=>x>215).length;
     expect(lit(await frame(out,45))-lit(await frame(out,25))).toBeGreaterThan(100);
   },120_000);
+});
+
+describe('videoChunkArgs',()=>{
+  it('pins the filter graph on video and mask inputs (ffmpeg 8 reinit stall)',()=>{
+    const p=planRender(doc(),{[hash('a')]:'/x/red.mp4',[hash('b')]:'/x/blue.mp4',[hash('c')]:'/x/box.mp4',[hash('d')]:'/x/bed.mp3'});
+    p.pictures[0]!.mask={path:'/x/mask.mp4',in:0};
+    const {args}=videoChunkArgs(p,0,p.frames,'/x/c.ass',undefined,'/x/out.mp4',{encode:[],ts:false});
+    const before=(f:string)=>{const i=args.indexOf(f);return args.slice(i-7,i-5);};
+    for(const f of ['/x/red.mp4','/x/blue.mp4','/x/box.mp4','/x/mask.mp4'])expect(before(f)).toEqual(['-reinit_filter','0']);
+    expect(args.filter(a=>a==='-reinit_filter')).toHaveLength(4);
+  });
 });

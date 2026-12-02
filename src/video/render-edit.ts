@@ -693,7 +693,7 @@ export function trackOverlay(track:MotionTrack,u:string,W:number,H:number):{x:st
 }
 
 /** Picture of frames [c0, c1): black, then each item over it, then text and captions. */
-function videoChunkArgs(plan:RenderPlan,c0:number,c1:number,assFile:string,fontsDir:string|undefined,out:string,o:{encode:string[];ts:boolean}):{args:string[];graph:string} {
+export function videoChunkArgs(plan:RenderPlan,c0:number,c1:number,assFile:string,fontsDir:string|undefined,out:string,o:{encode:string[];ts:boolean}):{args:string[];graph:string} {
   const {width:W,height:H,rate,fps}=plan;
   const inputs:string[]=['-f','lavfi','-i',`color=c=black:s=${W}x${H}:r=${rate}`];
   const graph:string[]=[];
@@ -708,10 +708,12 @@ function videoChunkArgs(plan:RenderPlan,c0:number,c1:number,assFile:string,fonts
     const src=input;
     if(p.kind==='image')inputs.push('-loop','1','-framerate',rate,'-t',secs,'-i',p.path);
     else if(p.kind==='graphic')inputs.push('-c:v','libvpx-vp9','-ss',num(skip),'-t',secs,'-i',p.path);
-    else inputs.push('-ss',num(p.in+skip*(p.speed??1)),'-t',num((frames+2)/fps*(p.speed??1)),'-i',p.path);
+    // -reinit_filter 0: a source whose format changes mid-file (e.g. yuvj420p -> yuv420p) otherwise
+    // rebuilds the graph under ffmpeg 8, which stalls a chain of overlays.
+    else inputs.push('-reinit_filter','0','-ss',num(p.in+skip*(p.speed??1)),'-t',num((frames+2)/fps*(p.speed??1)),'-i',p.path);
     if(p.mask) {
       // The mask, sized to the source frame, becomes its alpha before any crop, scale or zoom: both move together.
-      inputs.push('-ss',num(Math.max(0,p.in+skip-p.mask.in)),'-t',secs,'-i',p.mask.path);
+      inputs.push('-reinit_filter','0','-ss',num(Math.max(0,p.in+skip-p.mask.in)),'-t',secs,'-i',p.mask.path);
       const m=++input;
       graph.push(`[${src}:v]setpts=PTS-STARTPTS,fps=${rate}[s${n}]`,`[${m}:v]setpts=PTS-STARTPTS,fps=${rate},format=gray[k${n}]`,
         `[k${n}][s${n}]scale2ref[kk${n}][ss${n}]`,`[ss${n}][kk${n}]alphamerge,${pictureFilter(p,skip,frames,plan)},setpts=PTS+${a-c0}[p${n}]`);
