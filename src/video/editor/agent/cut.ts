@@ -105,6 +105,12 @@ export interface CaptionSpan {clip:string;from:number;to:number;why?:string;
   kind?:'punch'|'push';
   /** Zoom spans only: shape of the move in and out (a punch given one moves in over ZOOM_CURVE_SECONDS). */
   curveIn?:ZoomCurve;curveOut?:ZoomCurve}
+/** A key-line zoom starts this long before the line's first word and holds this long past its last. Our pick. */
+const LINE_LEAD=0.15,LINE_TAIL=0.3;
+/** A key-line zoom this close to its piece's cut starts or ends on the cut instead. */
+const LINE_SNAP=0.6;
+/** Shortest key-line zoom, seconds. */
+const LINE_MIN=0.8;
 /** Ease time a curve gives a zoom that would otherwise cut: long enough to read the shape. Our pick. */
 export const ZOOM_CURVE_SECONDS=0.3;
 /** `placement` comes from the rendered graphic (its `place`), not from the agent. */
@@ -327,9 +333,9 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
         evidence:[{kind:'segment' as const,ref:`${c.ref.id}:${a.toFixed(2)}-${z.toFixed(2)}`}]}];
     }
     const c=clipOf(job,s.clip);
-    if(!speaking(c))throw new Error(`segment ${k}: ${s.clip} is ${c.ref.role}, not a speaking clip; place it by source seconds (in/out) instead of words`);
+    if(!speaking(c))throw new Error(`segment ${k+1}: ${s.clip} is ${c.ref.role}, not a speaking clip; place it by source seconds (in/out) instead of words`);
     const i=wordIndex(c,s.from),j=wordIndex(c,s.to);
-    if(j<i)throw new Error(`segment ${k}: word ${s.to} comes before ${s.from}`);
+    if(j<i)throw new Error(`segment ${k+1}: word ${s.to} comes before ${s.from}`);
     // Pauses longer than this stretch's pace allows are cut out by code: each run of words between them is its own item.
     const pace=s.pace??'normal',[innerLead,innerTail]=INNER_PADS[pace];
     const maxPause=Math.max(pauseLimit(job,s),innerLead+innerTail+MIN_TRIM);
@@ -436,7 +442,23 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
     const room=(z.end-z.start)/3,give=(c:ZoomCurve|undefined,e:number)=>c&&c!=='hold'&&e<=0?Math.min(ZOOM_CURVE_SECONDS,room):e;
     return {...z,...(s.curveIn?{curveIn:s.curveIn,easeIn:give(s.curveIn,z.easeIn)}:{}),...(s.curveOut?{curveOut:s.curveOut,easeOut:give(s.curveOut,z.easeOut)}:{})};
   };
-  doc={...doc,tracks:{...doc.tracks,zoom:[...planZoom(doc,zoomClips,o.eyesAt,stress?{stress,push:i=>!!hit(i)?.push}:{}).filter(z=>!covered(z)&&!onShot(z)).map(curved),...reframes.filter(z=>!onShot(z))].sort((a,b)=>a.start-b.start)}};
+  // A key-line zoom covers its line, not the whole piece around it: a 4 s line in a 12 s segment zooms for the line.
+  const onLine=(z:ZoomItem):ZoomItem=>{
+    const item=stress&&doc.tracks['a-roll'].find(i=>z.id===`zoom-${i.id}`);
+    if(!item||z.owner!=='agent'||z.stage!=='zoom')return z;
+    const at=(src:number)=>item.start+(src-item.in);
+    const spans=stressed.filter(x=>x.clip===item.clipId&&item.in<x.end&&item.out>x.start);
+    if(!spans.length)return z;
+    let a=Math.max(z.start,snap(at(Math.min(...spans.map(x=>x.start))-LINE_LEAD),doc.fps));
+    let b=Math.min(z.end,snap(at(Math.max(...spans.map(x=>x.end))+LINE_TAIL),doc.fps));
+    // Within reach of a cut, start or end on it: a zoom that cuts in a beat after the join reads as a twitch.
+    if(a-z.start<LINE_SNAP)a=z.start;
+    if(z.end-b<LINE_SNAP)b=z.end;
+    if(b-a<LINE_MIN){b=Math.min(z.end,a+LINE_MIN);a=Math.max(z.start,b-LINE_MIN);}
+    if(a===z.start&&b===z.end)return z;
+    return {...z,start:a,end:b,...(z.easeIn>0?{easeIn:+Math.min(z.easeIn,b-a).toFixed(3)}:{})};
+  };
+  doc={...doc,tracks:{...doc.tracks,zoom:[...planZoom(doc,zoomClips,o.eyesAt,stress?{stress,push:i=>!!hit(i)?.push}:{}).map(onLine).filter(z=>!covered(z)&&!onShot(z)).map(curved),...reframes.filter(z=>!onShot(z))].sort((a,b)=>a.start-b.start)}};
   // Audio as core's audio stage does it: the creator's music under the video, effects on what appears.
   const audio=planAudio(doc,musicCues(job,doc,o.music),o.sfx&&sfxHits(job,doc,o.sfx));
   doc={...doc,tracks:{...doc.tracks,music:audio.music,sfx:audio.sfx},mix:{...doc.mix,...audio.mix}};
@@ -699,6 +721,26 @@ export function afterClose(job:Job,doc:EditDoc,look=CLOSE_LOOK):string|undefined
   return `${last.clipId} at ${said[0]!.start.toFixed(1)}–${said.at(-1)!.end.toFixed(1)}s (the cut ends at ${last.out.toFixed(1)}s): "${said.map(w=>w.text).join(' ')}"`;
 }
 
+/** A pause this long between kept words breaks the line: a speaker stopping to start again. */
+const RESTART_PAUSE=0.3;
+const FILLERS=new Set(['um','uh','er','erm','hmm','ah']);
+/**
+ * A phrase kept at p and again at k reads as a restart only with a sign of one:
+ * said straight again, or no sentence end between and a break before the
+ * second (a pause, a filler, a join). The same words in two whole sentences
+ * ("a fan of" twice) are how people talk.
+ */
+function restarts(kept:{text:string;start:number;end:number;id:number}[],seg:number[],p:number,k:number):boolean {
+  if(k-p<=3)return true;
+  for(let i=p;i<k;i++)if(/[.?!]["')\]]*$/.test(kept[i]!.text))return false;
+  for(let i=p+3;i<=k;i++) {
+    const a=kept[i-1]!,b=kept[i]!;
+    if(seg[i]!==seg[i-1]||b.start-a.end>=RESTART_PAUSE)return true;
+    if(i<k&&FILLERS.has(norm(b.text)))return true;
+  }
+  return false;
+}
+
 export function checkCut(job:Job,doc:EditDoc,segments:Segment[],graphicCount=0,eyesAt?:EyesAt):CutCheck {
   const items=doc.tracks['a-roll'];
   const dur=items.reduce((m,i)=>Math.max(m,i.end),0);
@@ -714,17 +756,25 @@ export function checkCut(job:Job,doc:EditDoc,segments:Segment[],graphicCount=0,e
   segments.forEach((s,k)=>{
     let len:number;
     if(isShot(s)){const r=shotRange(job,s);len=r.out-r.in;}
-    else {const words=wordsOf(s);len=words.at(-1)!.end-words[0]!.start;}
-    if(len<job.style.pace.minShotSeconds/2)problems.push(`segment ${k} is only ${len.toFixed(2)}s`);
+    // A hold is a beat the viewer sits through: it counts in the length.
+    else {
+      const words=wordsOf(s),c=clipOf(job,s.clip),last=words.at(-1)!;
+      // As much of the hold as the source has silence for, as buildCut keeps it.
+      const room=(c.words.find(w=>w.start>=last.end)?.start??c.ref.duration)-last.end;
+      len=last.end-words[0]!.start+Math.max(0,Math.min(s.hold??0,room));
+    }
+    // Numbered from 1, as joins are: join k sits between segments k and k+1.
+    if(len<job.style.pace.minShotSeconds/2)problems.push(`segment ${k+1} is only ${len.toFixed(2)}s`);
   });
-  // Leftover retakes: the same 3 words said twice within 25 kept words.
+  // Leftover retakes: the same 3 words said twice within 25 kept words, with a restart between.
   const toks=kept.map(w=>norm(w.text));
+  const seg=spoken.flatMap((s,k)=>wordsOf(s).map(()=>k));
   const seen=new Map<string,number>();
   for(let k=0;k+2<toks.length;k++) {
     const g=toks.slice(k,k+3).join(' ');
     if(g.split(' ').some(t=>!t))continue;
     const p=seen.get(g);
-    if(p!==undefined&&k-p<=25)problems.push(`"${g}" said twice (kept words ${kept[p]!.id} and ${kept[k]!.id}): leftover retake?`);
+    if(p!==undefined&&k-p<=25&&restarts(kept,seg,p,k))problems.push(`"${g}" said twice (kept words ${kept[p]!.id} and ${kept[k]!.id}): leftover retake?`);
     seen.set(g,k);
   }
   // Words used twice across segments.
@@ -741,7 +791,7 @@ export function checkCut(job:Job,doc:EditDoc,segments:Segment[],graphicCount=0,e
   const ranges=segments.map((s,k)=>({s,k,r:isShot(s)?shotRange(job,s):undefined}));
   for(const a of ranges)for(const b of ranges) {
     if(!a.r||!b.r||b.k<=a.k||a.s.clip!==b.s.clip)continue;
-    if(a.r.in<b.r.out-0.05&&b.r.in<a.r.out-0.05)problems.push(`segments ${a.k} and ${b.k} both play ${a.s.clip} ${Math.max(a.r.in,b.r.in).toFixed(1)}-${Math.min(a.r.out,b.r.out).toFixed(1)}s`);
+    if(a.r.in<b.r.out-0.05&&b.r.in<a.r.out-0.05)problems.push(`segments ${a.k+1} and ${b.k+1} both play ${a.s.clip} ${Math.max(a.r.in,b.r.in).toFixed(1)}-${Math.min(a.r.out,b.r.out).toFixed(1)}s`);
   }
   // Each segment's ends as the viewer meets them: its words, or what the shot is.
   const startOf=(k:number)=>items.find(i=>i.id.endsWith(`-${k}`))?.start;

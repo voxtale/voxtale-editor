@@ -91,6 +91,8 @@ export interface Workspace {
   watchedAt?:number;
   /** The doc as watch_cut last showed it; watch_cut changed:true looks only where the edit differs from it. */
   seenDoc?:EditDoc;
+  /** The last render: its file and the save it was made at. A sheet of it is a watch of that cut. */
+  rendered?:{file:string;edits:number};
   /** finish asked for a watch-down once already. */
   watchAsked?:boolean;
   /** Clips whose frames the agent has seen (survey_clips, timeline_view). */
@@ -868,7 +870,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
       // An editor watches the cut down before sending it. Asked once: frames may be out of reach.
       if(ws.watchedAt!==ws.edits&&!ws.watchAsked) {
         ws.watchAsked=true;
-        return {text:'Not watched since the last change. Call watch_cut over the whole video, fix what you see, then finish. If watch_cut fails, finish again.',isError:true};
+        return {text:'Not watched since the last change. Call watch_cut over the whole video (or render, then sheet the render), fix what you see, then finish. If watch_cut fails, finish again.',isError:true};
       }
       const levelled=await matchLevels(ws);
       // Matching levels saves; that is not a change the agent has to watch again.

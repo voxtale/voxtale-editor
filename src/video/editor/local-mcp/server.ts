@@ -225,8 +225,8 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
     {name:'sheet',description:'16 frames of a rendered video in one picture, to check what the viewer sees: black frames, captions over faces, footage that misses the words.',
       input:{video:z.string().optional().describe('default <folder>/final.mp4')},
       run:async({video})=>{
-        const {a}=current();
-        const s=await sheetOf(a,video);
+        const {a,ws}=current();
+        const s=await sheetOf(a,video,ws);
         return {text:s.text,images:[{data:new Uint8Array(await readFile(s.image)),mime:'image/jpeg'}]};
       }},
 

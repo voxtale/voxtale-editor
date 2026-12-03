@@ -12,6 +12,18 @@ type Change=(ws:Workspace,f:()=>void)=>Promise<void>;
 /** Finders tests pass in place of the native ones. */
 export interface TrackPorts {subject?:SubjectFinder;tracker?:PointTracker}
 
+/**
+ * The crop a clip gets filling the canvas (cover fit): its size in source
+ * pixels and how much it is enlarged, e.g. "crop 608x1080 of 1920x1080, enlarged 1.78x".
+ * Zooms on top crop further.
+ */
+export function cropLine(src:{width:number;height:number},canvas:{width:number;height:number}):string {
+  const k=Math.max(canvas.width/src.width,canvas.height/src.height);
+  const w=Math.min(src.width,Math.round(canvas.width/k)),h=Math.min(src.height,Math.round(canvas.height/k));
+  const whole=w===src.width&&h===src.height;
+  return `${whole?'whole frame':`crop ${w}x${h}`} of ${src.width}x${src.height}, ${k>1.005?`enlarged ${k.toFixed(2)}x`:k<0.995?`shrunk ${k.toFixed(2)}x`:'not scaled'}`;
+}
+
 const ASPECT=/^(source|\d+(\.\d+)?:\d+(\.\d+)?)$/;
 
 export function trackTools(ws:Workspace,change:Change,ports:TrackPorts={}):ToolDef<any>[] {
@@ -29,6 +41,12 @@ export function trackTools(ws:Workspace,change:Change,ports:TrackPorts={}):ToolD
         const doc=ws.doc!;
         const notes:string[]=[`frame ${doc.canvas.width}x${doc.canvas.height}`];
         if(dropped)notes.push(`${dropped} motion track(s) dropped: track_title again`);
+        // How tight each shown clip sits in the frame: the source pixels kept and how far they are blown up.
+        for(const c of ws.job.clips) {
+          const r=c.ref;
+          if(r.kind!=='video'||!r.width||!r.height||!shownSpans(doc,r.id).length)continue;
+          notes.push(`${r.id}: ${cropLine({width:r.width,height:r.height},doc.canvas)}`);
+        }
         if(!ws.frame||follow===false)return {text:[...notes,ws.frame?'crop: middle':''].filter(Boolean).join('; ')};
         const reframes:Record<string,Reframe>={};
         for(const c of ws.job.clips) {

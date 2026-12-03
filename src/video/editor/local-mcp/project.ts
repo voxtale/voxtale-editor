@@ -435,7 +435,10 @@ export async function renderProject(a:At,p:Project,ws:Workspace,o:{out?:string;f
   frames:number;encoder?:string;copiedFrames?:number}> {
   if(!ws.doc)throw new Error('no cut yet: set_cut first');
   // Every kept segment at one speech level (finish does this too; measured once, kept in state.json).
+  // Matching levels saves; a cut watched before it is still watched after.
+  const watched=ws.watchedAt===ws.edits;
   await matchLevels(ws);
+  if(watched)ws.watchedAt=ws.edits;
   await keepProject(a,p,ws);
   const file=resolve(a.folder,o.out??'final.mp4');
   await mkdir(dirname(file),{recursive:true});
@@ -447,15 +450,20 @@ export async function renderProject(a:At,p:Project,ws:Workspace,o:{out?:string;f
   const seconds=(Date.now()-t0)/1000,i=await probe(file),[n,d]=i.rate.split('/').map(Number);
   const doc=ws.doc;
   const unmasked=r.skipped.filter(x=>x.reason==='subject-mask-missing').map(x=>x.itemId);
+  ws.rendered={file,edits:ws.edits??0};
   return {file,seconds,skipped:r.skipped.filter(x=>x.reason==='graphic-not-ready').map(x=>x.itemId),unmasked:unmasked.length?[...unmasked,...why]:[],actual:{width:i.width??0,height:i.height??0,fps:n&&d?n/d:0,duration:i.duration},
     loudness:r.loudness?loudnessReport(r.loudness,{lufs:doc.mix.loudnessLufs,truePeakDb:doc.mix.truePeakDb}):[],graded:r.graded??[],
     frames:r.frames,...(r.encoder?{encoder:r.encoder}:{}),...(r.copiedFrames?{copiedFrames:r.copiedFrames}:{})};
 }
 
-/** Frames of a rendered video in a grid, to check what the viewer sees. */
-export async function sheetOf(a:At,video?:string):Promise<{text:string;image:string}> {
+/**
+ * Frames of a rendered video in a grid, to check what the viewer sees. A sheet
+ * of the render of the current cut is a watch of it: finish asks for no other.
+ */
+export async function sheetOf(a:At,video?:string,ws?:Workspace):Promise<{text:string;image:string}> {
   const file=resolve(a.folder,video??'final.mp4');
   if(!existsSync(file))throw new Error(`no such video: ${file} (render first)`);
+  if(ws?.rendered&&ws.rendered.file===file&&ws.rendered.edits===(ws.edits??0))ws.watchedAt=ws.edits;
   const info=await probe(file);
   const n=16,step=info.duration/n,img=join(a.dir,'views',`sheet-${Date.now()}.jpg`);
   await mkdir(dirname(img),{recursive:true});
