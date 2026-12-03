@@ -128,6 +128,15 @@ export function promptText(id: string): string {
   return entry.versions.get(resolvedVersion(id, entry)) as string;
 }
 
+/** The version `promptText(id)` resolves to right now, honoring overrides. */
+export function promptVersion(id: string): number {
+  const entry = registry.get(id);
+  if (!entry) {
+    throw new Error(`unknown prompt id: ${id}`);
+  }
+  return resolvedVersion(id, entry);
+}
+
 /**
  * Resolve a specific version's text, for callers that route versions by their
  * own calibrated context (e.g. a per-cell judge assignment) rather than the

@@ -197,6 +197,16 @@ describe('server versions for an agent that forgets new_version',()=>{
     await again('set_cut',cut(7));
     expect(existsSync(join(folder,'.edit','versions','v2'))).toBe(false);
   });
+  it('resume hands back state and a pointer to the guide, never the guide itself',async()=>{
+    const folder=await project(),call=server(folder);
+    const first=await call('resume');
+    expect(first).toContain('Resumed');
+    expect(first).toContain('Call editing_guide');
+    expect(first).not.toContain('## Workflow');
+    expect(first.length).toBeLessThan(10_000);
+    await call('editing_guide');
+    expect(await call('resume')).not.toContain('Call editing_guide');
+  });
   it('new_version right after the server kept one only names it; on its own it freezes as before',async()=>{
     const folder=await project();
     const one=server(folder);

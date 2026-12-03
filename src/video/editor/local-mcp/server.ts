@@ -32,7 +32,7 @@ import {z,type ToolResult} from '../agent/port';
 import {jobTools,newWorkspace} from '../agent/session';
 import type {Workspace} from '../agent/tools';
 import {serveHttp} from './http';
-import {EDITDOC_GUIDE,editingGuide,SERVER_INSTRUCTIONS} from './guide';
+import {EDITDOC_GUIDE,editingGuide,guideCore,guideSectionText,SERVER_INSTRUCTIONS} from './guide';
 import {OPEN_TRANSCRIBE_NOTE} from '../agent/transcribe-skill-text';
 import {styleTools} from './style-tools';
 import {labelTools} from './label-tools';
@@ -141,18 +141,20 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
   const empty=blank(graphics);
   // The cloud harness starts every edit with the craft guide as its system
   // prompt and the job brief as its task. An MCP server cannot set a system
-  // prompt, so open/resume hand over both: the brief always, the guide once
-  // per session unless the agent already read it.
+  // prompt, and the whole guide is past a client's tool-result limit, so
+  // open/resume hand over the brief and, until the agent has read the guide's
+  // core this session, a pointer to it.
   let guided=false;
-  const guide=()=>{guided=true;return editingGuide(graphics,!!vision);};
+  const core=()=>{guided=true;return guideCore(graphics,!!vision);};
   const brief=(ws:Workspace)=>`Brief:\n${taskPrompt(ws.job,graphics)}\nThen render, and look at the result with sheet.`
     +(ws.job.styleUse?'':`\nNo style folder chosen for this edit: if the creator has styles (styles lists them), ask which one to follow and call use_style.`)
-    +(guided?'':`\n\n--- Editing guide (read before the first edit) ---\n${guide()}`);
+    +(guided?'':'\n\nEditing guide: not read in this session. Call editing_guide (the core) before the first edit; it lists the other sections to fetch by name.');
 
   const folderArg=z.string().optional().describe('footage folder (absolute); default: the server\'s EDIT_FOLDER or working folder');
   const SERVER:McpTool[]=[
-    {name:'editing_guide',description:'How to edit well with these tools: workflow, cutting, rhythm, zoom, captions, footage. Read it before the first edit.',
-      input:{},run:async()=>({text:guide()})},
+    {name:'editing_guide',description:'How to edit well with these tools. With no section: the core (workflow, cutting, rhythm, checks, this server) and an index of the other sections (zoom, captions, footage, graphics, sound...) with the skill version. Read the core before the first edit; fetch a section by name before you use what it covers.',
+      input:{section:z.string().max(400).optional().describe('section name(s) from the index, comma-separated; a "see X" name works too. Omit for the core')},
+      run:async({section})=>section?guideSectionText(graphics,!!vision,section):{text:core()}},
 
     {name:'open',description:'Start an edit from footage files: reads each file, '+OPEN_TRANSCRIBE_NOTE+', labels b-roll and screen clips with a vision model when the server has one (for find_footage; a few cents per minute of footage, kept for the next open; else label_footage hands them to you) and opens the project in <folder>/.edit/. Starts over if an edit is already there (use resume to continue it). Roles: talk (the speaker on camera), voiceover (sound only; the picture is your footage), broll, screen, screen_synced (a screen recorded together with the speaker), music, sfx. The clips in the cut set the picture\'s shape: a speaker in it, else the shape with the most screen time. A talk clip with no spoken words opens as broll, with a warning. Lists the clips when done. '+OPEN_MEDIA_NOTE,
       input:{folder:folderArg,
@@ -343,7 +345,7 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
   return {
     name:'voxtale-editor',version:o.version??'0.1.0',instructions:SERVER_INSTRUCTIONS,listChanged:true,serial:true,
     tools:()=>[...SERVER,...editor()],
-    prompts:[{name:'edit-video',description:'Edit raw footage into a finished video with the VoxTale editor.',text:()=>guide()}],
+    prompts:[{name:'edit-video',description:'Edit raw footage into a finished video with the VoxTale editor.',text:()=>editingGuide(graphics,!!vision)}],
     resources:[
       {uri:'editdoc://guide',name:'EditDoc guide',description:'How to read a VoxTale edit (times, tracks, fields) to rebuild it in another editor.',mimeType:'text/markdown',
         read:()=>EDITDOC_GUIDE},

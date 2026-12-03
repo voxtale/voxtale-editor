@@ -3,12 +3,12 @@
 // same way; LOCAL covers what differs on a server on the creator's machine.
 // Plus the EditDoc guide, for an agent rebuilding the edit in another editor.
 import {AGENT_SKILL_PROMPT_ID} from '../agent/skill';
-import {promptText} from '../../../services/prompts';
+import {promptText,promptVersion} from '../../../services/prompts';
 import {MISSING_NATIVES_NOTE} from '../agent/setup-skill-text';
 import {LABEL_FOOTAGE_TEXT} from './label-text';
 
 /** Short, for the server's `instructions`: every client shows it to the model. */
-export const SERVER_INSTRUCTIONS=`VoxTale editor: edits raw footage (talking head, voiceover, b-roll, screen recordings) into a finished video on this machine. Read editing_guide first, then open with the footage files. Every tool works on the open project, kept in <folder>/.edit/. Tools that return pictures are how you see the footage: look at them. The result is an MP4 (render) and an EditDoc (.edit/edit.json). export_timeline writes a timeline for Premiere, Resolve, Final Cut or OTIO; for any other editor, read the editdoc://guide resource and call clips, then translate.`;
+export const SERVER_INSTRUCTIONS=`VoxTale editor: edits raw footage (talking head, voiceover, b-roll, screen recordings) into a finished video on this machine. Read editing_guide first (the core; it lists the other sections to fetch by name), then open with the footage files. Every tool works on the open project, kept in <folder>/.edit/. Tools that return pictures are how you see the footage: look at them. The result is an MP4 (render) and an EditDoc (.edit/edit.json). export_timeline writes a timeline for Premiere, Resolve, Final Cut or OTIO; for any other editor, read the editdoc://guide resource and call clips, then translate.`;
 
 const LOCAL=(graphics:boolean,labels:boolean)=>`## On this server
 
@@ -60,6 +60,72 @@ ${MISSING_NATIVES_NOTE.replace(/^- /,'   ')}
    one line.`;
 
 export const editingGuide=(graphics:boolean,labels=false)=>`${promptText(AGENT_SKILL_PROMPT_ID)}\n${LOCAL(graphics,labels)}\n`;
+
+// The whole guide is ~75k characters: past what a client takes in one tool
+// result. editing_guide serves it in parts: a core with what starting an edit
+// needs plus an index, and every other `## ` section by name on demand. The
+// text is the registry's, cut at its headings, so nothing is lost or reworded.
+
+/** The skill version the guide is served from (overrides included). */
+export const guideVersion=()=>promptVersion(AGENT_SKILL_PROMPT_ID);
+
+export interface GuideSection {key:string;title:string;text:string}
+
+const slug=(t:string)=>t.toLowerCase().replace(/['’]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+
+/** The guide cut at its `## ` headings; the text before the first is `intro`. */
+export function guideSections(graphics:boolean,labels=false):GuideSection[] {
+  return editingGuide(graphics,labels).split(/^(?=## )/m).map((text,i)=>{
+    const title=i===0?'Intro':text.slice(3,text.indexOf('\n')).trim();
+    return {key:i===0?'intro':slug(title),title,text:text.trimEnd()};
+  });
+}
+
+/** In the core: what the agent needs before its first set_cut. */
+export const CORE_SECTIONS=['intro','the-job','workflow','cutting-rules','rhythm','reading-the-checks','finish','say-why-every-call','on-this-server'];
+
+const kChars=(n:number)=>`${(n/1000).toFixed(1)}k`;
+
+/** What editing_guide returns with no section: version, index, core text. */
+export function guideCore(graphics:boolean,labels=false):string {
+  const all=guideSections(graphics,labels);
+  const rest=all.filter(s=>!CORE_SECTIONS.includes(s.key));
+  return `# VoxTale editing guide: skill v${guideVersion()}, core
+
+This is the core: enough to start an edit. Fetch any other section before
+you use what it covers: editing_guide with section set to its name (several:
+comma-separated). Where the text says "see X", fetch section X.
+
+Other sections (name: size):
+${rest.map(s=>`- ${s.key} (${kChars(s.text.length)})`).join('\n')}
+
+${all.filter(s=>CORE_SECTIONS.includes(s.key)).map(s=>s.text).join('\n\n')}
+`;
+}
+
+/** Find a section by key, title, key prefix, or a `### ` heading inside it. */
+export function findGuideSection(sections:GuideSection[],name:string):GuideSection|undefined {
+  const k=slug(name);
+  if(!k)return undefined;
+  return sections.find(s=>s.key===k)
+    ??sections.find(s=>s.key.startsWith(k))
+    ??sections.find(s=>s.text.split('\n').some(l=>l.startsWith('### ')&&slug(l.slice(4)).startsWith(k)))
+    ??sections.find(s=>s.key.includes(k));
+}
+
+/** editing_guide with `section`: those sections' text, or an error naming them all. */
+export function guideSectionText(graphics:boolean,labels:boolean,names:string):{text:string;isError?:boolean} {
+  const all=guideSections(graphics,labels);
+  const wanted=names.split(',').map(n=>n.trim()).filter(Boolean);
+  const found:GuideSection[]=[],missing:string[]=[];
+  for(const n of wanted){
+    const s=findGuideSection(all,n);
+    if(!s)missing.push(n);
+    else if(!found.includes(s))found.push(s);
+  }
+  if(missing.length||!found.length)return {isError:true,text:`No guide section ${missing.map(m=>`"${m}"`).join(', ')||'named'}. Sections: ${all.map(s=>s.key).join(', ')}.`};
+  return {text:`# VoxTale editing guide: skill v${guideVersion()}, ${found.map(s=>s.key).join(', ')}\n\n${found.map(s=>s.text).join('\n\n')}\n`};
+}
 
 export const EDITDOC_GUIDE=`# EditDoc: reading a VoxTale edit
 
