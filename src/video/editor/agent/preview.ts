@@ -63,10 +63,12 @@ export function previewTimes(start:number,end:number,count:number):number[] {
 /**
  * What the render shows at each output second. `hashOf` gives a clip's hash
  * when it has a picture; `webmOf` a graphic's rendered file on this machine;
- * `logoOf` a logo clip's image file on this machine.
+ * `logoOf` a logo clip's image file on this machine. `textDrawn`: captions and
+ * template text are drawn over the frames (watch_cut draws them with libass).
  */
 export function previewShots(doc:EditDoc,times:number[],hashOf:(clipId:string)=>string|undefined,webmOf:(assetId:string)=>string|undefined,
-  logoOf:(clipId:string)=>string|undefined=()=>undefined):PreviewShot[] {
+  logoOf:(clipId:string)=>string|undefined=()=>undefined,textDrawn=false):PreviewShot[] {
+  const drawn=textDrawn?'':' (not drawn)';
   const kind=new Map(doc.clips.map(c=>[c.id,c.kind]));
   const reframe=new Map(doc.clips.flatMap(c=>c.kind==='video'&&c.reframe?.keys.length?[[c.id,c.reframe] as const]:[]));
   const center=(clipId:string,t:number)=>{const r=reframe.get(clipId);return r?{center:lerpKeys(r.keys,t,k=>k.x)}:{};};
@@ -107,15 +109,18 @@ export function previewShots(doc:EditDoc,times:number[],hashOf:(clipId:string)=>
       if(file)logos.push({file,x:l.x,y:l.y,w:l.w,opacity:l.opacity});
       notes.push(`logo ${l.id}${file?'':' (not drawn)'}`);
     }
-    for(const x of on(doc.tracks.text,t))notes.push(`text ${x.template} "${x.text}" (not drawn)`);
+    for(const x of on(doc.tracks.text,t))notes.push(`text ${x.template} "${x.text}"${drawn}`);
     const cap=on(doc.tracks.captions,t)[0];
-    if(cap)notes.push(`caption "${cap.text}" (not drawn)`);
+    if(cap)notes.push(`caption "${cap.text}"${drawn}`);
     if(on(doc.tracks.music,t).length)notes.push('music');
     return {t,layers,graphics,...(logos.length?{logos}:{}),notes};
   });
 }
 
 const even=(x:number)=>Math.max(2,Math.round(x/2)*2);
+
+/** Columns of a watch sheet: six tall frames or four wide ones to a row. */
+export const sheetCols=(canvas:{width:number;height:number})=>canvas.height>canvas.width?6:4;
 
 /**
  * The shots as one sheet (JPEG), left to right, top to bottom. `cutout` masks
@@ -209,8 +214,8 @@ export async function drawPreview(o:{shots:PreviewShot[];canvas:{width:number;he
     if(graph.length)await ff([...inputs,'-filter_complex',graph.join(';'),'-map',`[${last}]`,'-frames:v','1',out]);
     else await ff([...inputs,'-frames:v','1',out]);
   }
-  const cols=Math.min(shots.length,tall?6:4),rows=Math.ceil(shots.length/cols);
+  const cols=Math.min(shots.length,sheetCols(canvas)),rows=Math.ceil(shots.length/cols);
   const sheet=join(o.dir,'sheet.jpg');
-  await ff(['-start_number','0','-i',join(o.dir,'shot-%d.jpg'),'-vf',`tile=${cols}x${rows}:padding=4:color=white`,'-frames:v','1',sheet]);
+  await ff(['-start_number','0','-i',join(o.dir,'shot-%d.jpg'),'-vf',`tile=${cols}x${rows}:padding=4:color=white:nb_frames=${shots.length}`,'-frames:v','1',sheet]);
   return new Uint8Array(await readFile(sheet));
 }

@@ -1,7 +1,8 @@
 // watch_cut: frames of the output timeline, layers stacked as the render
 // stacks them. Plan by code; one real ffmpeg sheet.
 import {afterAll,beforeAll,describe,expect,test} from 'bun:test';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {mkdtemp,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {clipRefSchema,pipBox} from '@voxtale/editdoc';
@@ -10,6 +11,10 @@ import {ffmpeg,localFrames} from '@voxtale/frames';
 import {buildCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import {drawPreview,previewShots,previewTimes,PREVIEW_MAX} from '../src/video/editor/agent/preview';
 import {editorTools,type Workspace} from '../src/video/editor/agent/tools';
+import {FFMPEG_FULL_DIRS} from '../src/video/ffmpeg-path';
+
+// Text is drawn with libass: Homebrew's ffmpeg-full, or an ffmpeg named in the env.
+const hasAss=FFMPEG_FULL_DIRS.some(d=>existsSync(join(d,'ffmpeg')))||!!process.env.VOXTALE_EDITOR_FFMPEG||!!process.env.SUPERTALE_FFMPEG;
 
 const words='one two three four five six seven eight nine ten eleven twelve'.split(' ').map((text,i)=>({id:i,text,start:1+i*0.6,end:1.4+i*0.6}));
 const hash=(c:string)=>c.repeat(64);
@@ -129,5 +134,65 @@ describe('watch_cut sheet (ffmpeg)',()=>{
     expect(seen.text).toContain('speaker');
     expect((await tool('finish').run({summary:'A summary long enough to pass.'})).isError).toBeFalsy();
     expect(ws.finished).toBeDefined();
+  },60_000);
+
+  const textWs=async(name:string)=>{
+    const ws:Workspace={dir:join(dir,name),job,segments:[],placements:[],captions:[],zooms:[],broll:[],text:[],chapters:[],graphics:{},graphicsEnabled:false,
+      frames:localFrames({sources,dir:join(dir,`frames-${name}`)})};
+    await Bun.write(join(ws.dir,'.keep'),'');
+    const run=async(tool:string,args:unknown)=>{
+      const r=await editorTools(ws).find(t=>t.name===tool)!.run(args as never);
+      if(r.isError)throw new Error(r.text);
+      return r;
+    };
+    return {ws,run};
+  };
+  // Bright pixels in a still: the speaker is black, so caption letters are the bright ones.
+  const bright=async(file:string)=>{const {px}=await grey(await Bun.file(file).bytes());return px.filter(v=>v>180).length;};
+
+  test.skipIf(!hasAss)('captions set before the first watch are drawn in the full watch',async()=>{
+    const {ws,run}=await textWs('caps-first');
+    await run('set_cut',{segments:segs});
+    await run('set_captions',{spans:[{clip:'c1',from:0,to:11}]});
+    const r=await run('watch_cut',{});
+    expect(r.text).toContain('caption "');
+    expect(r.text).not.toContain('not drawn');
+    const cap=ws.doc!.tracks.captions[0]!;
+    const dir2=join(ws.dir,'preview',String(ws.edits));
+    // The frames mid-caption: drawn ones carry letters, the bare ones under them do not.
+    const k=r.text.split('\n').slice(1).findIndex(l=>l.includes('caption "'));
+    expect(k).toBeGreaterThanOrEqual(0);
+    expect(await bright(join(dir2,`shot-${k}.jpg`))).toBe(0);
+    expect(await bright(join(dir2,`text-${k}.jpg`))).toBeGreaterThan(50);
+    expect(cap.end).toBeGreaterThan(cap.start);
+    // Seen drawn: nothing new for changed:true.
+    expect((await run('watch_cut',{changed:true})).text).toContain('Nothing on screen changed');
+  },60_000);
+
+  test.skipIf(!hasAss)('a caption change after a full watch shows in changed:true, drawn',async()=>{
+    const {run}=await textWs('caps-change');
+    await run('set_cut',{segments:segs});
+    await run('set_captions',{spans:[{clip:'c1',from:0,to:11}]});
+    await run('watch_cut',{});
+    await run('set_captions',{spans:[{clip:'c1',from:0,to:11}],look:'boxed'});
+    const look=await run('watch_cut',{changed:true});
+    expect(look.text).toContain('caption look changed');
+    expect(look.text).toContain('text drawn');
+    expect(look.text).not.toContain('text not drawn');
+    expect(look.images).toHaveLength(1);
+    // Removed: the bare frame is a change too.
+    await run('set_captions',{spans:[]});
+    expect((await run('watch_cut',{changed:true})).text).toContain('caption removed');
+    // Watched bare, then put back: the lines are new again.
+    await run('watch_cut',{});
+    await run('set_captions',{spans:[{clip:'c1',from:0,to:11}]});
+    const back=await run('watch_cut',{changed:true});
+    expect(back.text).toMatch(/1 changed moment.*\n1\. [\d.]+s: caption "/);
+    // A look switched then watched in full: drawn there, so changed:true has nothing left.
+    await run('set_captions',{spans:[{clip:'c1',from:0,to:11}],look:'karaoke'});
+    const full=await run('watch_cut',{});
+    expect(full.text).toContain('caption "');
+    expect(full.text).not.toContain('not drawn');
+    expect((await run('watch_cut',{changed:true})).text).toContain('Nothing on screen changed');
   },60_000);
 });

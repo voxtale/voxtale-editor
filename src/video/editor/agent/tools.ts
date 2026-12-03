@@ -24,11 +24,11 @@ import {afterClose,buildCut,checkCut,clipOf,cutSound,faceAt,packTranscript,type 
 import type {FrameHost} from './frames';
 import {defineTool,type ToolDef,type ToolResult} from './port';
 import {ff} from './look';
-import {drawPreview,previewShots,previewTimes,PREVIEW_MAX,type Cutout} from './preview';
+import {drawPreview,previewShots,previewTimes,PREVIEW_MAX,sheetCols,type Cutout} from './preview';
 import {objectTools,objectPromptSchema,type ObjectPicker} from './object-tools';
 import {MASK_OBJECTS_FIELD} from './object-mask-skill';
 import {changedMoments,CHANGED_MAX} from './changes';
-import {legibilityWarnings,textSheet} from './legible';
+import {legibilityWarnings,overlaySheet,textSheet} from './legible';
 import {faceWarnings} from './face-text';
 import {readWarning} from './reading';
 import {reviewCounts,reviewText} from './review';
@@ -79,6 +79,8 @@ export interface Workspace {
   eyes?:EyeFinder;
   /** Masks the speaker in a preview still, so watch_cut shows text behind them as the export does. */
   cutout?:Cutout;
+  /** The editor's shipped caption and title fonts, so watch_cut draws text in the faces the render uses. */
+  fontsDir?:string;
   /** Segments picked objects on a still (pick_object); absent without the object model's bridge. */
   picker?:ObjectPicker;
   /** pick_object calls so far (names its files). */
@@ -308,6 +310,13 @@ function logoFile(ws:Workspace,clipId:string):string|undefined {
   return l&&l.ref.id===clipId?l.path??ws.media?.[l.ref.hash]:undefined;
 }
 
+/** `doc` with its captions, text and caption look as `before` had them (none before the first watch): what a watch that could not draw text leaves seen. */
+function unseenText(doc:EditDoc,before:EditDoc|undefined):EditDoc {
+  return {...doc,
+    tracks:{...doc.tracks,captions:before?.tracks.captions??[],text:before?.tracks.text??[]},
+    ...(before?{styleRef:before.styleRef}:{})};
+}
+
 /** watch_cut changed:true: frames only where the edit differs from the last watch, text drawn, legibility measured. */
 async function watchChanged(ws:Workspace,doc:EditDoc):Promise<ToolResult> {
   const seen=ws.seenDoc,moments=changedMoments(seen,doc);
@@ -319,7 +328,7 @@ async function watchChanged(ws:Workspace,doc:EditDoc):Promise<ToolResult> {
   const dir=join(ws.dir,'preview',`changed-${ws.edits??0}`);
   const bare=await drawPreview({shots,canvas:doc.canvas,frames:ws.frames,dir,ff,width,...(ws.cutout?{cutout:ws.cutout}:{})});
   // Text is drawn with libass; an ffmpeg without it still shows the frames, unchecked.
-  const drawn=await textSheet({ff,doc,times:moments.map(m=>m.t),dir,size}).catch((e:Error)=>e);
+  const drawn=await textSheet({ff,doc,times:moments.map(m=>m.t),dir,size,...(ws.fontsDir?{fontsDir:ws.fontsDir}:{})}).catch((e:Error)=>e);
   const sheet=drawn instanceof Error?bare:drawn.sheet,rows=drawn instanceof Error?[]:drawn.rows;
   // A full watch earlier plus this one covers every change.
   if(seen&&ws.watchedAt!==undefined)ws.watchedAt=ws.edits;
@@ -630,7 +639,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         return {text:`rows = joins ${from+1}…${from+Math.min(8,items.length-1)} (left: end of outgoing segment, right: start of next)`,images:jpg(img)};
       }}),
 
-    defineTool({name:'watch_cut',description:`Watch the edit as a viewer will see it: up to ${PREVIEW_MAX} frames of the OUTPUT timeline across [start,end] (default the whole video), layers stacked as the render stacks them: speaker with its zoom, shown footage with crop and speed, the corner speaker, graphics. Each frame comes with what is on screen and the words heard there. Captions and template text are listed, not drawn. Use before finish, and on any stretch you changed a lot: look for a shot that hides what the line is about, a graphic over the face, a crop that misses the subject, the same picture held too long, a gap. changed:true instead shows only what changed since you last watched (up to ${CHANGED_MAX} frames: new or changed framing and zooms first, then each text card and graphic just after it enters, then the captions mid-line), with text and captions drawn, and measures each one: text under 3:1 contrast with what is behind it, or inside the safe margin at the frame edge, comes back as a warning.`,
+    defineTool({name:'watch_cut',description:`Watch the edit as a viewer will see it: up to ${PREVIEW_MAX} frames of the OUTPUT timeline across [start,end] (default the whole video), layers stacked as the render stacks them: speaker with its zoom, shown footage with crop and speed, the corner speaker, graphics. Each frame comes with what is on screen and the words heard there. Captions and template text are drawn as the render draws them. Use before finish, and on any stretch you changed a lot: look for a shot that hides what the line is about, a graphic over the face, a crop that misses the subject, the same picture held too long, a gap. changed:true instead shows only what changed since you last watched (up to ${CHANGED_MAX} frames: new or changed framing and zooms first, then each text card and graphic just after it enters, then the captions mid-line), and measures each text and caption: text under 3:1 contrast with what is behind it, or inside the safe margin at the frame edge, comes back as a warning.`,
       input:{start:z.number().min(0).optional().describe('output seconds'),end:z.number().positive().optional(),frames:z.number().int().min(2).max(PREVIEW_MAX).default(PREVIEW_MAX),
         changed:z.boolean().optional().describe('only the moments that changed since the last watch, text drawn and checked')},
       run:async({start=0,end,frames=PREVIEW_MAX,changed})=>{
@@ -640,10 +649,16 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         const to=Math.min(end??total,total);
         if(to<=start)throw new Error(`the cut runs 0-${total.toFixed(1)}s`);
         const hashOf=(id:string)=>{const c=ws.job.clips.find(x=>x.ref.id===id);return c&&c.ref.kind!=='audio'?c.ref.hash:undefined;};
-        const shots=previewShots(doc,previewTimes(start,to,frames),hashOf,id=>ws.graphics[id]?.webm,id=>logoFile(ws,id));
-        const img=await drawPreview({shots,canvas:doc.canvas,frames:ws.frames,dir:join(ws.dir,'preview',String(ws.edits??0)),ff,...(ws.cutout?{cutout:ws.cutout}:{})});
+        const times=previewTimes(start,to,frames),dir=join(ws.dir,'preview',String(ws.edits??0));
+        const shots=previewShots(doc,times,hashOf,id=>ws.graphics[id]?.webm,id=>logoFile(ws,id),true);
+        const bare=await drawPreview({shots,canvas:doc.canvas,frames:ws.frames,dir,ff,...(ws.cutout?{cutout:ws.cutout}:{})});
+        // Captions and text drawn with libass; an ffmpeg without it still shows the frames, text listed as not drawn.
+        const drawn=await overlaySheet({ff,doc,times,dir,cols:sheetCols(doc.canvas),...(ws.fontsDir?{fontsDir:ws.fontsDir}:{})}).catch((e:Error)=>e);
+        const img=drawn instanceof Error?bare:drawn;
+        if(drawn instanceof Error)for(const s of shots)s.notes=s.notes.map(n=>/^(text|caption) /.test(n)?`${n} (not drawn)`:n);
         if(start<=0.01&&to>=total-0.01)ws.watchedAt=ws.edits;
-        ws.seenDoc=doc;
+        // Text that was not drawn stays unseen: changed:true draws it next.
+        ws.seenDoc=drawn instanceof Error?unseenText(doc,ws.seenDoc):doc;
         const heard=(t:number)=>{
           const a=doc.tracks['a-roll'].find(i=>i.start<=t&&t<i.end);
           if(!a)return '';

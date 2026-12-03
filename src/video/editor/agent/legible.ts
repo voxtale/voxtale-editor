@@ -177,6 +177,20 @@ export async function textSheet(o:{ff:Ff;doc:EditDoc;times:number[];dir:string;s
   }
   const tall=o.size.height>o.size.width,cols=Math.min(o.times.length,tall?6:3),lines=Math.ceil(o.times.length/cols);
   const sheet=join(o.dir,'changed.jpg');
-  await o.ff(['-start_number','0','-i',join(o.dir,'text-%d.jpg'),'-vf',`scale=${tall?320:640}:-2,tile=${cols}x${lines}:padding=4:color=white`,'-frames:v','1',sheet]);
+  await o.ff(['-start_number','0','-i',join(o.dir,'text-%d.jpg'),'-vf',`scale=${tall?320:640}:-2,tile=${cols}x${lines}:padding=4:color=white:nb_frames=${o.times.length}`,'-frames:v','1',sheet]);
   return {sheet:new Uint8Array(await readFile(sheet)),rows};
+}
+
+/**
+ * A full watch's sheet with captions and template text drawn over each bare
+ * frame drawPreview left (shot-<k>.jpg in `dir`, one per time in `times`),
+ * tiled as drawPreview tiles. Throws when this ffmpeg has no libass.
+ */
+export async function overlaySheet(o:{ff:Ff;doc:EditDoc;times:number[];dir:string;cols:number;fontsDir?:string}):Promise<Uint8Array> {
+  const {readFile}=await import('node:fs/promises');
+  for(const [k,t] of o.times.entries())await drawOverlays(o.ff,join(o.dir,`shot-${k}.jpg`),o.doc,t,join(o.dir,`text-${k}.jpg`),o.fontsDir);
+  const n=o.times.length,cols=Math.min(n,o.cols),rows=Math.ceil(n/cols);
+  const sheet=join(o.dir,'sheet-text.jpg');
+  await o.ff(['-start_number','0','-i',join(o.dir,'text-%d.jpg'),'-vf',`tile=${cols}x${rows}:padding=4:color=white:nb_frames=${n}`,'-frames:v','1',sheet]);
+  return new Uint8Array(await readFile(sheet));
 }

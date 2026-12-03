@@ -101,7 +101,7 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
   // The venv's face finder when setup made it; else uv fetches OpenCV once.
   const facesOf=async()=>{const c=await nativesOf();return c.python&&c.faceModel?nativeFaceFinder:uvFaceFinder();};
   let ports:Promise<Ports>|undefined;
-  const portsOf=()=>(ports??=facesOf().then(faces=>({...(faces?{faces}:{}),
+  const portsOf=()=>(ports??=facesOf().then(faces=>({...(faces?{faces}:{}),...(o.fontsDir?{fontsDir:o.fontsDir}:{}),
     ...(graphics?{html:localGraphicsRenderer({home:o.graphicsHome??join(homedir(),'.voxtale-editor'),...(o.fontsDir?{fontsDir:o.fontsDir}:{})})}:{})})));
 
   let at:At|undefined;

@@ -59,6 +59,9 @@ export function changedMoments(before:EditDoc|undefined,after:EditDoc,max=CHANGE
   const pick=lookChanged?caps:fresh(before?.tracks.captions,after.tracks.captions,CAPTION);
   const line=[...pick].sort((a,b)=>(b.end-b.start)-(a.end-a.start))[0];
   if(line)out.push({t:(line.start+line.end)/2,rank:2,why:lookChanged?'caption look changed':`caption "${line.text}"`});
+  // Captions taken away: the frame is bare there now.
+  const gone=line?undefined:fresh(after.tracks.captions,before?.tracks.captions??[],CAPTION).sort((a,b)=>(b.end-b.start)-(a.end-a.start))[0];
+  if(gone)out.push({t:(gone.start+gone.end)/2,rank:2,why:`caption removed "${gone.text}"`});
   const kept:Moment[]=[];
   for(const m of out.filter(m=>inCut(m.t)).sort((a,b)=>a.rank-b.rank||a.t-b.t)) {
     if(kept.length>=max)break;

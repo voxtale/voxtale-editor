@@ -55,7 +55,9 @@ export interface Project {job:Job;sources:Record<string,string>;voiceover:boolea
   /** Clips recorded together, found by their sound at open, with each member's level per `step` seconds. */
   multicam?:{groups:SyncGroup[];levels:Record<string,number[]>;step:number}}
 /** What a project needs from this machine: a face finder for zoom, a renderer for graphics. */
-export interface Ports {faces?:FaceFinder;html?:HtmlRenderer}
+export interface Ports {faces?:FaceFinder;html?:HtmlRenderer;
+  /** Shipped caption and title fonts: watch_cut draws text in them. */
+  fontsDir?:string}
 
 /** Where a project lives: the footage folder and its .edit/ folder. */
 export interface At {folder:string;dir:string}
@@ -340,7 +342,8 @@ export async function loadProject(a:At,ports:Ports={}):Promise<{p:Project;ws:Wor
   // Previews and samples read the light copies; the render reads the originals (renderProject: p.sources).
   const frames=cachedVoice(a,localFrames({sources:{...p.sources,...p.proxies},dir:join(a.dir,'looks'),ff,...(ports.html?{html:ports.html}:{})}));
   const ws=newWorkspace({dir:a.dir,job:p.job,frames,graphics:!!ports.html,cutout:(still,out,mask)=>nativeSubjectStill(still,out,()=>{},mask),
-    ...(objectModel()?{picker:(still:string,out:string,overlay:string,objects:Parameters<typeof nativePickObjects>[3])=>nativePickObjects(still,out,overlay,objects)}:{}),...(ports.faces?{eyes:eyeFinder(frames.frames,ports.faces)}:{})});
+    ...(objectModel()?{picker:(still:string,out:string,overlay:string,objects:Parameters<typeof nativePickObjects>[3])=>nativePickObjects(still,out,overlay,objects)}:{}),...(ports.faces?{eyes:eyeFinder(frames.frames,ports.faces)}:{}),
+    ...(ports.fontsDir&&existsSync(ports.fontsDir)?{fontsDir:ports.fontsDir}:{})});
   // state.json is what save() writes; null fields (music cleared) mean "none".
   const state=await readJson<Record<string,unknown>>(join(a.dir,'state.json'),{});
   for(const [k,v] of Object.entries(state))if(v!==null&&v!==undefined)(ws as unknown as Record<string,unknown>)[k]=v;
