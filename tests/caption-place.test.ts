@@ -67,19 +67,37 @@ describe('caption y',()=>{
   test('face high in frame: the bottom spot is already clear',()=>{
     expect(chooseCaptionY({h,room,face:{top:0.15,bottom:0.45}})).toBeCloseTo(room.bottom-h/2,3);
   });
-  test('chin over the bottom spot, room under it: below the chin',()=>{
+  test('16:9, face high and chin low: still the bottom; chin and chest under captions are fine',()=>{
+    const wide=captionRoom({fontSize:64},{width:1920,height:1080}),hw=64*1.3/1080;
+    expect(chooseCaptionY({h:hw,room:wide,face:{top:0.3,bottom:0.85}})).toBeCloseTo(wide.bottom-hw/2,3);
+  });
+  test('a face off to the side of a short line: the bottom',()=>{
+    expect(chooseCaptionY({h,w:0.3,room,face:{top:0.4,bottom:0.8,left:0.7,right:0.95}})).toBeCloseTo(room.bottom-h/2,3);
+  });
+  test('mouth over the bottom spot, room under it: below the mouth',()=>{
     const y=chooseCaptionY({h,room,face:{top:0.4,bottom:0.7}});
-    expect(y-h/2).toBeGreaterThanOrEqual(0.7);
+    expect(y-h/2).toBeGreaterThanOrEqual(0.4+0.86*0.3);
     expect(y+h/2).toBeLessThanOrEqual(room.floor);
   });
-  test('no room under the chin: above the head',()=>{
-    const y=chooseCaptionY({h,room,face:{top:0.35,bottom:0.78}});
+  test('mouth low in frame: below the mouth over the chin, not above the head',()=>{
+    const face={top:0.35,bottom:0.78},mouth=face.top+0.86*(face.bottom-face.top);
+    const y=chooseCaptionY({h,room,face});
+    expect(y-h/2).toBeGreaterThanOrEqual(mouth);
+    expect(y+h/2).toBeLessThanOrEqual(room.floor+1e-9);
+  });
+  test('no room under the mouth: above the head',()=>{
+    const y=chooseCaptionY({h,room,face:{top:0.35,bottom:0.9}});
     expect(y+h/2).toBeLessThanOrEqual(0.35);
     expect(y-h/2).toBeGreaterThanOrEqual(room.top);
   });
-  test('a place that still fits is kept',()=>{
-    expect(chooseCaptionY({h,room,face:{top:0.15,bottom:0.45},prev:0.75})).toBe(0.75);
-    expect(chooseCaptionY({h,room,face:null,prev:0.3})).toBe(0.3);
+  test('a panel over the bottom: just above it, clear of the mouth',()=>{
+    const y=chooseCaptionY({h,room,face:{top:0.15,bottom:0.45},boxes:[{x:0.04,y:0.62,w:0.92,h:0.34}]});
+    expect(y+h/2).toBeLessThanOrEqual(0.62);
+    expect(y-h/2).toBeGreaterThanOrEqual(0.15+0.86*0.3);
+  });
+  test('the spot moved to before is kept only while the bottom collides',()=>{
+    expect(chooseCaptionY({h,room,face:{top:0.15,bottom:0.45},prev:0.3})).toBeCloseTo(room.bottom-h/2,3);
+    expect(chooseCaptionY({h,room,face:{top:0.4,bottom:0.7},prev:0.3})).toBe(0.3);
   });
   test('a face filling the frame: the top, over brow and hair, not the mouth',()=>{
     const y=chooseCaptionY({h,room,face:{top:0.05,bottom:0.95}});
@@ -98,6 +116,12 @@ function job(position?:'auto'|'top'):Job {
   return {id:'j',name:'J',clips:[{ref,words,index} as unknown as JobClip],
     style:{...base,pace:{...base.pace,captions:'full',zoomFrequency:'none'},brand:{...base.brand,captionStyle:position?{...cs,position}:cs}}};
 }
+// One long shot, face high: the bottom is clear but for panels.
+function high():Job {
+  const j=job();
+  return {...j,clips:[{ref,words,index:{segments:[seg('S1',0,60,{x:0.5,y:0.3,w:0.3,h:0.3})]}} as unknown as JobClip]};
+}
+const whole=[{clip:'c1',from:0,to:44}];
 const segments=[{clip:'c1',from:0,to:14},{clip:'c1',from:15,to:29},{clip:'c1',from:30,to:44}];
 const shotOf=(t:number)=>t<1+15*0.6-0.2?0:t<1+30*0.6-0.2?1:2;
 
@@ -120,10 +144,33 @@ describe('auto caption position from the face track',()=>{
     const [high,low,big]=[0,1,2].map(k=>[...byShot.get(k)!][0]!);
     // Shot 1: the face ends at 45%, the usual bottom spot is clear.
     expect(high).toBeGreaterThan(0.6);
-    // Shot 2: the chin is at 70%, under the bottom spot: captions go below it.
+    // Shot 2: the mouth (66%) is over the bottom spot: captions go below it.
     expect(low).toBeGreaterThan(0.7);
-    // Shot 3: the face reaches 78.5%, no room below: above the head (starts at 35.5%).
+    // Shot 3: the mouth is at 72%; a 10%-tall bold line under it would cross the platform UI line (80%): above the head.
     expect(big).toBeLessThan(0.355);
+  });
+  test('a panel on screen for 5 s moves the lines under it, and only those',()=>{
+    const doc=buildCut(high(),whole,{captions:whole,graphics:[{id:'p1',clip:'c1',word:10,seconds:5,placement:'bottom',reason:'panel'}]});
+    const g=doc.tracks.graphics[0]!;
+    expect(g.end-g.start).toBeCloseTo(5,1);
+    const under=(c:{start:number;end:number})=>c.start<g.end&&c.end>g.start;
+    const caps=doc.tracks.captions,bottom=Math.max(...caps.map(c=>c.y!));
+    expect(caps.filter(under).length).toBeGreaterThan(1);
+    for(const c of caps) {
+      if(under(c))expect(c.y!).toBeLessThan(0.62);
+      else expect(c.y!).toBe(bottom);
+    }
+    expect(bottom).toBeGreaterThan(0.65);
+  });
+  test('a short gap between two panels keeps the lines up; no jumping line to line',()=>{
+    const doc=buildCut(high(),whole,{captions:whole,graphics:[
+      {id:'p1',clip:'c1',word:30,seconds:1.5,placement:'bottom',reason:'panel'},{id:'p2',clip:'c1',word:35,seconds:2,placement:'bottom',reason:'panel'}]});
+    const [a,b]=doc.tracks.graphics;
+    const caps=doc.tracks.captions,gap=caps.filter(c=>c.start>=a!.end&&c.end<=b!.start);
+    expect(gap.length).toBe(1);
+    const up=caps.filter(c=>c.start<b!.end&&c.end>a!.start);
+    expect(new Set(up.map(c=>c.y)).size).toBe(1);
+    expect(up[0]!.y!).toBeLessThan(0.62);
   });
   test('the renderer and preview stills draw the line at its y',()=>{
     const doc=buildCut(job(),segments,{captions:segments});

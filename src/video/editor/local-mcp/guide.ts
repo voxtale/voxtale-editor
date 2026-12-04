@@ -179,8 +179,8 @@ a-roll, b-roll, graphics, text, captions.
   ends. Use the editor's opacity fade.
 - captions: \`text\` shown over [start,end); \`wordStarts\` = seconds from
   start of each word, for word-by-word looks; \`y\` = centre of the line
-  as a fraction of the frame height when the position is "auto" (placed
-  clear of the face). The look is in
+  as a fraction of the frame height when the position is "auto" (the
+  bottom, moved only clear of the mouth or an on-screen panel). The look is in
   \`styleRef.snapshot.brand.captionStyle\`. If the target editor has no
   caption track, use export_timeline's SRT or burn them in.
 - text: on-screen cards: \`template\` (title, callout, lowerThird, chapter),

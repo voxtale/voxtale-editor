@@ -299,6 +299,20 @@ export function textPosition(
   return { x: Math.round(clamp(x, halfW) * 1000) / 1000, y: Math.round(clamp(y, halfH) * 1000) / 1000 };
 }
 
+/** Box a text item covers, top-left corner and size, frame fractions: its centre (textPosition) and its extent, box padding included. */
+export function textBox(
+  template: string,
+  position: string,
+  o: { text: string; brand: Brand; captions: string | null; width: number; height: number; fontSize?: number },
+): { x: number; y: number; w: number; h: number } {
+  const size = o.fontSize ?? o.height * (TEXT_SIZE[template] ?? TEXT_SIZE.title!);
+  const lines = o.text.split("\n");
+  const halfW = Math.min(0.5, (Math.max(...lines.map((l) => l.length)) * size * 0.56 + 20) / o.width / 2);
+  const halfH = (lines.length * size * 1.2) / o.height / 2;
+  const c = textPosition(template, position, o);
+  return { x: c.x - halfW, y: c.y - halfH, w: 2 * halfW, h: 2 * halfH };
+}
+
 /** Text an item shows: its line, and the subline under it. */
 export function textContent(item: { text: string; subtext?: string | undefined }): string {
   return item.subtext ? `${item.text}\n${item.subtext}` : item.text;

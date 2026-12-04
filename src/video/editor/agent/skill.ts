@@ -1177,4 +1177,19 @@ condensed);`],
   [PIXEL_FONT_NOTE,PIXEL_FONT_NOTE.replace('The renderer ships Inter, JetBrains Mono and Pixelify Sans (a pixel font, weight 400).','The renderer ships Inter, JetBrains Mono, the caption fonts (Montserrat, Poppins, Oswald, Bebas Neue, Anton, Bangers, Permanent Marker, Abril Fatface; graphics use them by name) and Pixelify Sans (a pixel font, weight 400).')],
 ];
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33)});
+/** v34: auto captions hold the bottom; they move only off the mouth or an on-screen panel, for that stretch. */
+const MERGE_V34:[old:string,text:string][]=[
+  [`\`position\` on \`set_captions\`: \`auto\` (default) puts captions below the
+chin when there is room, else above the head, never over the eyes or mouth;
+code reads the face per shot and zoom, and holds one place while it still
+fits. \`bottom\`, \`middle\` or \`top\` pin them. Use a fixed one only when
+the creator asks or the footage has no face.`,`\`position\` on \`set_captions\`: \`auto\` (default) keeps captions at the
+bottom of the frame. Code moves them only while the bottom would cover the
+mouth or a text card or graphic panel on screen, and only for that stretch:
+below the mouth or just above the panel first, above the head last, steady
+from line to line. Chin and chest under captions are fine. \`bottom\`,
+\`middle\` or \`top\` pin them; pin only when the creator asks. Never pin
+\`top\` to dodge a panel: auto does that.`],
+];
+
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34)});

@@ -521,7 +521,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         why:z.string().max(120).optional().describe('hook / key idea / number …'),
       })).max(30),
       look:z.enum(CAPTION_PRESET_IDS as [CaptionPresetId,...CaptionPresetId[]]).optional().describe(`how captions look: ${Object.entries(CAPTION_PRESETS).map(([id,p])=>`${id} (${describeLook(p.style)})`).join('; ')}. Omit to keep the current look`),
-      position:z.enum(CAPTION_POSITIONS).optional().describe('where captions sit: auto (code puts them below the chin when there is room, else above the head, steady per shot; the default for talking heads), bottom, middle or top. Omit to keep the current position'),
+      position:z.enum(CAPTION_POSITIONS).optional().describe('where captions sit: auto (the default: the bottom of the frame; code moves them only while the bottom would cover the mouth or a text card or graphic panel on screen, below the mouth or just above the panel first, above the head last, steady per stretch), bottom, middle or top. Keep auto to dodge panels; pin a place only when the creator asks. Omit to keep the current position'),
       font:z.enum(BUNDLED_FONTS.map(f=>f.family) as [string,...string[]]).optional().describe(`caption font, shipped with the editor (renders the same on any machine): ${bundledFontList()}. Default Montserrat. The look's weight picks the nearest face; one-weight fonts ignore it. Omit to keep the current font`)},
       run:async({spans,look,position,font})=>{
         if(!ws.segments.length)throw new Error('set a cut first');

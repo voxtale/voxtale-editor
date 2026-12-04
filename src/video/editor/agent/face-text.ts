@@ -13,13 +13,14 @@ export const FACE_COVER=0.05;
 
 /**
  * The speaker's face box in the output frame at output second `t`, or null
- * when no speaker shows full frame (a gap, footage or a graphic on screen,
+ * when no speaker shows full frame (a gap, footage or a full-frame graphic,
  * or no face known). `faceOf` gives the face at a source second of a clip.
  */
 export function faceOnScreen(doc:EditDoc,t:number,faceOf:(clip:string,at:number)=>Face|undefined):Box|null {
   const on=<T extends {start:number;end:number;status:string}>(xs:T[])=>shown(xs).filter(i=>i.start<=t+1e-6&&t<i.end-1e-6);
   const a=on(doc.tracks['a-roll'])[0];
-  if(!a||on(doc.tracks['b-roll']).length||on(doc.tracks.graphics).length)return null;
+  // A panel graphic (lower, side, top) leaves the speaker on screen; a full one is the picture.
+  if(!a||on(doc.tracks['b-roll']).length||on(doc.tracks.graphics).some(g=>g.placement==='full'))return null;
   const clip=doc.clips.find(c=>c.id===a.clipId);
   if(!clip||clip.kind!=='video'||!clip.width||!clip.height)return null;
   const f=faceOf(a.clipId,a.in+(t-a.start));

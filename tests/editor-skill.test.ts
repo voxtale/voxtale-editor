@@ -32,10 +32,14 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
-describe('skill v33',()=>{
-  test('is the active editor skill, on top of v32, v31 and v30, which stay registered',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(33);
-    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,33));
+describe('skill v34',()=>{
+  test('is the active editor skill, on top of v33, v32, v31 and v30, which stay registered',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(34);
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,34));
+    expect(promptTextVersion(AGENT_SKILL_PROMPT_ID,33)).toContain('else above the head, never over the eyes or mouth');
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).not.toContain('else above the head');
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toContain('keeps captions at the\nbottom of the frame');
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toContain('Never pin\n`top` to dodge a panel');
     expect(promptTextVersion(AGENT_SKILL_PROMPT_ID,32)).toContain('Inter (default, 400-900)');
     expect(promptTextVersion(AGENT_SKILL_PROMPT_ID,31)).not.toContain('`font` on `set_captions`');
     const v30=promptTextVersion(AGENT_SKILL_PROMPT_ID,30);
