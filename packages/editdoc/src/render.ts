@@ -341,13 +341,14 @@ export function captionLineCount(c: { text: string; wordStarts?: number[] }, loo
  * Vertical room captions may use, fractions of the frame height: block top
  * no higher than `top`, block bottom no lower than `floor`. `bottom` is where
  * a "bottom" block ends. Portrait: Shorts/Reels/TikTok cover the lower
- * quarter and the top tenth with their own UI.
+ * quarter and the top tenth with their own UI. Landscape: a block code moved
+ * off the mouth may sit lower than "bottom", down to 6% above the edge.
  */
 export function captionRoom(look: Pick<CaptionLook, "fontSize">, canvas: { width: number; height: number }): { top: number; bottom: number; floor: number } {
   const { width: W, height: H } = canvas;
   if (H > W) return { top: 0.1, bottom: 0.72, floor: 0.8 };
   const edge = (look.fontSize * 2) / H;
-  return { top: edge, bottom: 1 - edge, floor: 1 - edge };
+  return { top: edge, bottom: 1 - edge, floor: Math.max(1 - edge, 0.94) };
 }
 
 /** Top of a caption block of `n` lines, px: at its own `y` (block centre) when code placed it, else by the look's position. */

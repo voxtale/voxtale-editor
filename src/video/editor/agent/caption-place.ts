@@ -13,16 +13,22 @@ import {CAPTION_LINE_HEIGHT,captionLineCount,captionLook,captionPlacement,captio
 import {faceOnScreen,type Box} from './face-text';
 import type {Face} from './kit';
 
-/** Space between the face and the caption block, fraction of the frame height. */
-export const CAPTION_FACE_GAP=0.02;
+/** Space between the face and the caption letters, fraction of the frame height. */
+export const CAPTION_FACE_GAP=0.01;
 /** Space between a text card or panel and the caption block, fraction of the frame height. */
 const PANEL_GAP=0.012;
-/** Where the lips end, as a share of the face box from its top: below it is chin, neck and chest, fine to cover. */
-export const MOUTH_LINE=0.86;
+/**
+ * Where the lower lip ends, as a share of the face box from its top: below it
+ * is chin, neck and chest, fine to cover. Measured on a webcam close-up (box
+ * brow to chin 0.18-0.85, lower lip at 0.73).
+ */
+export const MOUTH_LINE=0.8;
 /** Seconds: a bottom stretch shorter than this between two moved stretches keeps the moved spot. */
-export const CAPTION_HOLD=2;
-/** Below the mouth line from here on counts as the mouth when nothing is clear (worse to cover than brow and hair). */
-const MOUTH_BAND=0.55;
+export const CAPTION_HOLD=4;
+/** The lips start here (share of the face box): covering them costs most when nothing is clear. */
+const MOUTH_BAND=0.62;
+/** Nothing clear: leave the bottom only for a spot that covers less than this share of what the bottom covers. */
+const LEAVE_BOTTOM=0.5;
 
 /** Face extent on screen, fractions of the frame; `left`/`right` unset = spans the caption's width. */
 export interface Span {top:number;bottom:number;left?:number;right?:number}
@@ -33,35 +39,43 @@ export interface Span {top:number;bottom:number;left?:number;right?:number}
  */
 const PANEL:Record<GraphicItem['placement'],Box|null>={
   full:null,
-  bottom:{x:0.04,y:0.62,w:0.92,h:0.34},
-  top:{x:0.04,y:0.03,w:0.92,h:0.3},
-  left:{x:0,y:0.08,w:0.46,h:0.84},
-  right:{x:0.54,y:0.08,w:0.46,h:0.84},
-  center:{x:0.15,y:0.25,w:0.7,h:0.5},
+  // Measured on a rendered lower panel (16:9): 0.125-0.87 across, 0.68-0.92 down.
+  bottom:{x:0.1,y:0.66,w:0.8,h:0.28},
+  top:{x:0.1,y:0.04,w:0.8,h:0.26},
+  // Side panels sit beside the speaker, their content around the middle; often just a label.
+  left:{x:0.02,y:0.2,w:0.44,h:0.6},
+  right:{x:0.54,y:0.2,w:0.44,h:0.6},
+  center:{x:0.2,y:0.3,w:0.6,h:0.4},
 };
 
 const r3=(n:number)=>Math.round(n*1000)/1000;
 const EPS=1e-9;
 
-interface Fit {h:number;w?:number|undefined;room:{top:number;bottom:number;floor:number};face:Span|null;boxes?:Box[]|undefined}
+/**
+ * `h`/`w`: the block (lines at their line height); `ink`: the empty band at
+ * its top and bottom where no letter is drawn (line spacing less the outline),
+ * fraction of the frame height. Collisions are measured on the letters.
+ */
+interface Fit {h:number;w?:number|undefined;ink?:number|undefined;room:{top:number;bottom:number;floor:number};face:Span|null;boxes?:Box[]|undefined}
 
 /** Does a caption block with its top at `top` stay in the room and clear of the mouth and every panel? */
 function fitter(o:Fit) {
-  const {h,room,face}=o,boxes=o.boxes??[];
+  const {room,face}=o,boxes=o.boxes??[],inset=Math.min(o.h/4,Math.max(0,o.ink??0)),h=o.h-inset;
   const w=Math.min(1,o.w??1),cx0=0.5-w/2,cx1=0.5+w/2;
   const across=(a:number,b:number)=>a<cx1-EPS&&b>cx0+EPS;
   const f=face&&across(face.left??0,face.right??1)?face:null;
   const fh=f?f.bottom-f.top:0,mouth=f?f.top+MOUTH_LINE*fh:0;
   const hit=boxes.filter(b=>across(b.x,b.x+b.w));
-  const clearFace=(top:number)=>!f||top+h<=f.top-CAPTION_FACE_GAP+EPS||top>=mouth+CAPTION_FACE_GAP-EPS;
-  const clearBoxes=(top:number)=>hit.every(b=>top+h<=b.y-PANEL_GAP+EPS||top>=b.y+b.h+PANEL_GAP-EPS);
-  const inRoom=(top:number)=>top>=room.top-EPS&&top+h<=room.floor+EPS;
+  // `top` is the block's top; its letters run from top+inset to top+h (h already less the inset).
+  const clearFace=(top:number)=>!f||top+h<=f.top-CAPTION_FACE_GAP+EPS||top+inset>=mouth+CAPTION_FACE_GAP-EPS;
+  const clearBoxes=(top:number)=>hit.every(b=>top+h<=b.y-PANEL_GAP+EPS||top+inset>=b.y+b.h+PANEL_GAP-EPS);
+  const inRoom=(top:number)=>top>=room.top-EPS&&top+o.h<=room.floor+EPS;
   const fits=(top:number)=>inRoom(top)&&clearFace(top)&&clearBoxes(top);
-  const over=(top:number,a:number,b:number)=>Math.max(0,Math.min(top+h,b)-Math.max(top,a));
-  // When nothing is clear: covering the mouth costs three times brow and hair; a panel costs its overlap.
-  const cost=(top:number)=>(f?3*over(top,f.top+MOUTH_BAND*fh,mouth)+over(top,f.top,f.top+MOUTH_BAND*fh):0)+hit.reduce((s,b)=>s+over(top,b.y,b.y+b.h),0);
+  const over=(top:number,a:number,b:number)=>Math.max(0,Math.min(top+h,b)-Math.max(top+inset,a));
+  // When nothing is clear: covering the lips or a panel's content costs three times brow and hair.
+  const cost=(top:number)=>(f?3*over(top,f.top+MOUTH_BAND*fh,mouth)+over(top,f.top,f.top+MOUTH_BAND*fh):0)+3*hit.reduce((s,b)=>s+over(top,b.y,b.y+b.h),0);
   // Spots worth trying, lowest first is best: bottom, the floor, under the mouth, beside each panel, above the head, the top.
-  const spots=[room.bottom-h,room.floor-h,...(f?[mouth+CAPTION_FACE_GAP]:[]),...hit.flatMap(b=>[b.y+b.h+PANEL_GAP,b.y-PANEL_GAP-h]),...(f?[f.top-CAPTION_FACE_GAP-h]:[]),room.top]
+  const spots=[room.bottom-o.h,room.floor-o.h,...(f?[mouth+CAPTION_FACE_GAP-inset]:[]),...hit.flatMap(b=>[b.y+b.h+PANEL_GAP-inset,b.y-PANEL_GAP-h]),...(f?[f.top-CAPTION_FACE_GAP-h]:[]),room.top]
     .filter(inRoom);
   return {fits,cost,spots};
 }
@@ -84,7 +98,8 @@ export function chooseCaptionY(o:Fit&{prev?:number|undefined}):number {
   if(o.prev!==undefined&&fits(o.prev-o.h/2))return o.prev;
   const clear=spots.filter(fits);
   if(clear.length)return centre(Math.max(...clear));
-  let best=bottom,c=cost(bottom);
+  // Nothing clear: the bottom unless another spot covers far less; lower wins a tie.
+  let best=bottom,c=cost(bottom)*LEAVE_BOTTOM;
   for(const s of spots)if(cost(s)<c-EPS||(Math.abs(cost(s)-c)<=EPS&&s>best)){best=s;c=cost(s);}
   return centre(best);
 }
@@ -134,7 +149,10 @@ function placeAt(doc:EditDoc,faceOf:(clip:string,at:number)=>Face|undefined,band
       g.idx.push(i);g.n=Math.max(g.n,n);g.w=Math.max(g.w,w);g.face=union(g.face,f);g.end=Math.max(g.end,c.end);
     } else groups.push({key:k,idx:[i],n,w,face:f,boxes:new Map(ps.map(p=>[p.id,p.box])),start:c.start,end:c.end});
   }
-  const fit=(g:Group)=>({h:g.n*lh,w:g.w,room,face:g.face,boxes:[...g.boxes.values()]});
+  // Letters fill ~0.72 em (capitals) or ~0.9 em (with ascenders and descenders) of a line; the outline adds back.
+  const boxed=look.backgroundColor!=='none';
+  const ink=boxed?0:Math.max(0,(look.fontSize*CAPTION_LINE_HEIGHT-look.fontSize*(look.uppercase?0.72:0.9))/2-look.strokeWidth)/H;
+  const fit=(g:Group)=>({h:g.n*lh,w:g.w,ink,room,face:g.face,boxes:[...g.boxes.values()]});
   const bottomOf=(g:Group)=>r3(room.bottom-g.n*lh/2);
   // Pass 1: bottom unless it collides; a move close after another keeps that spot while it fits.
   let last:Group|undefined;
@@ -144,16 +162,18 @@ function placeAt(doc:EditDoc,faceOf:(clip:string,at:number)=>Face|undefined,band
     g.moved=Math.abs(g.y-bottomOf(g))>1e-6;
     if(g.moved)last=g;
   }
-  // Pass 2 (hysteresis): bottom stretches in a short gap between two moves at one spot stay up there.
+  // Pass 2 (hysteresis): bottom stretches in a short gap between two moves keep a moved spot that fits them.
   for(let a=0;a<groups.length;a++) {
     const p=groups[a]!;
     if(!p.moved)continue;
     let b=a+1;
     while(b<groups.length&&!groups[b]!.moved)b++;
     const q=groups[b];
-    if(!q||b===a+1||q.y!==p.y||q.start-p.end>=CAPTION_HOLD)continue;
+    if(!q||b===a+1||q.start-p.end>=CAPTION_HOLD)continue;
     const gap=groups.slice(a+1,b);
-    if(gap.every(g=>captionFits({...fit(g),y:p.y!})))for(const g of gap)g.y=p.y!;
+    // Up there through the gap: the spot before it, else the one after.
+    const y=[p.y!,q.y!].find(y=>gap.every(g=>captionFits({...fit(g),y})));
+    if(y!==undefined)for(const g of gap)g.y=y;
   }
   const ys=new Map<number,number>();
   for(const g of groups)for(const i of g.idx)ys.set(i,g.y!);

@@ -8,7 +8,7 @@ import {captionRoom,captionStyleSchema,clipRefSchema,withCaptionPreset} from '@v
 import {assFont,assScript} from '../src/video/render-edit';
 import {BUNDLED_FONTS} from '../src/video/fonts';
 import {fontFace} from '../src/video/editor/agent/sandbox/remotion/scenes/root';
-import {chooseCaptionY} from '../src/video/editor/agent/caption-place';
+import {CAPTION_HOLD,MOUTH_LINE,chooseCaptionY} from '../src/video/editor/agent/caption-place';
 import {buildCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import type {FrameHost} from '../src/video/editor/agent/frames';
 import {jobTools,newWorkspace} from '../src/video/editor/agent/session';
@@ -75,12 +75,12 @@ describe('caption y',()=>{
     expect(chooseCaptionY({h,w:0.3,room,face:{top:0.4,bottom:0.8,left:0.7,right:0.95}})).toBeCloseTo(room.bottom-h/2,3);
   });
   test('mouth over the bottom spot, room under it: below the mouth',()=>{
-    const y=chooseCaptionY({h,room,face:{top:0.4,bottom:0.7}});
-    expect(y-h/2).toBeGreaterThanOrEqual(0.4+0.86*0.3);
+    const y=chooseCaptionY({h,room,face:{top:0.45,bottom:0.75}});
+    expect(y-h/2).toBeGreaterThanOrEqual(0.45+MOUTH_LINE*0.3);
     expect(y+h/2).toBeLessThanOrEqual(room.floor);
   });
   test('mouth low in frame: below the mouth over the chin, not above the head',()=>{
-    const face={top:0.35,bottom:0.78},mouth=face.top+0.86*(face.bottom-face.top);
+    const face={top:0.35,bottom:0.78},mouth=face.top+MOUTH_LINE*(face.bottom-face.top);
     const y=chooseCaptionY({h,room,face});
     expect(y-h/2).toBeGreaterThanOrEqual(mouth);
     expect(y+h/2).toBeLessThanOrEqual(room.floor+1e-9);
@@ -93,11 +93,11 @@ describe('caption y',()=>{
   test('a panel over the bottom: just above it, clear of the mouth',()=>{
     const y=chooseCaptionY({h,room,face:{top:0.15,bottom:0.45},boxes:[{x:0.04,y:0.62,w:0.92,h:0.34}]});
     expect(y+h/2).toBeLessThanOrEqual(0.62);
-    expect(y-h/2).toBeGreaterThanOrEqual(0.15+0.86*0.3);
+    expect(y-h/2).toBeGreaterThanOrEqual(0.15+MOUTH_LINE*0.3);
   });
   test('the spot moved to before is kept only while the bottom collides',()=>{
     expect(chooseCaptionY({h,room,face:{top:0.15,bottom:0.45},prev:0.3})).toBeCloseTo(room.bottom-h/2,3);
-    expect(chooseCaptionY({h,room,face:{top:0.4,bottom:0.7},prev:0.3})).toBe(0.3);
+    expect(chooseCaptionY({h,room,face:{top:0.45,bottom:0.75},prev:0.3})).toBe(0.3);
   });
   test('a face filling the frame: the top, over brow and hair, not the mouth',()=>{
     const y=chooseCaptionY({h,room,face:{top:0.05,bottom:0.95}});
@@ -144,10 +144,11 @@ describe('auto caption position from the face track',()=>{
     const [high,low,big]=[0,1,2].map(k=>[...byShot.get(k)!][0]!);
     // Shot 1: the face ends at 45%, the usual bottom spot is clear.
     expect(high).toBeGreaterThan(0.6);
-    // Shot 2: the mouth (66%) is over the bottom spot: captions go below it.
-    expect(low).toBeGreaterThan(0.7);
-    // Shot 3: the mouth is at 72%; a 10%-tall bold line under it would cross the platform UI line (80%): above the head.
-    expect(big).toBeLessThan(0.355);
+    // Shot 2: the mouth (64%) ends just above the bottom spot's letters: the bottom; chin under captions is fine.
+    expect(low).toBe(high);
+    // Shot 3: the lower lip is at 70%; the line fits under it, above the platform UI line (80%).
+    expect(big).toBeGreaterThan(0.7);
+    expect(big).toBeLessThan(0.8);
   });
   test('a panel on screen for 5 s moves the lines under it, and only those',()=>{
     const doc=buildCut(high(),whole,{captions:whole,graphics:[{id:'p1',clip:'c1',word:10,seconds:5,placement:'bottom',reason:'panel'}]});
@@ -157,7 +158,7 @@ describe('auto caption position from the face track',()=>{
     const caps=doc.tracks.captions,bottom=Math.max(...caps.map(c=>c.y!));
     expect(caps.filter(under).length).toBeGreaterThan(1);
     for(const c of caps) {
-      if(under(c))expect(c.y!).toBeLessThan(0.62);
+      if(under(c))expect(c.y!).toBeLessThan(0.65);
       else expect(c.y!).toBe(bottom);
     }
     expect(bottom).toBeGreaterThan(0.65);
@@ -170,7 +171,7 @@ describe('auto caption position from the face track',()=>{
     expect(gap.length).toBe(1);
     const up=caps.filter(c=>c.start<b!.end&&c.end>a!.start);
     expect(new Set(up.map(c=>c.y)).size).toBe(1);
-    expect(up[0]!.y!).toBeLessThan(0.62);
+    expect(up[0]!.y!).toBeLessThan(0.65);
   });
   test('the renderer and preview stills draw the line at its y',()=>{
     const doc=buildCut(job(),segments,{captions:segments});
@@ -240,7 +241,7 @@ describe('faces found with the eyes (no face index, as the local MCP opens)',()=
     expect(cachedFace(cache,'c1',25)).toBeUndefined();
     expect(cachedFace(cache,'c2',5)).toBeUndefined();
   });
-  test('set_captions places lines below the chin from the eye finder\'s face box',async()=>{
+  test('set_captions places lines clear of the mouth from the eye finder\'s face box',async()=>{
     const dir=await mkdtemp(join(tmpdir(),'cap-eyes-'));dirs.push(dir);
     const j=job();j.clips=[{ref,words} as unknown as JobClip];
     const eyes:EyeFinder=async(_clip,times)=>times.map(()=>({x:0.5,y:0.5,box:{x:0.5,y:0.55,w:0.3,h:0.3}}));
@@ -251,7 +252,7 @@ describe('faces found with the eyes (no face index, as the local MCP opens)',()=
     await call('set_captions',{spans:segments});
     const ys=new Set(ws.doc!.tracks.captions.map(c=>c.y));
     expect(ys.size).toBe(1);
-    expect([...ys][0]!).toBeGreaterThan(0.7);
+    expect([...ys][0]!).toBeGreaterThan(0.68);
   });
   test('eyes saved without a box are asked again once',async()=>{
     const dir=await mkdtemp(join(tmpdir(),'cap-eyes-'));dirs.push(dir);
@@ -268,6 +269,47 @@ describe('faces found with the eyes (no face index, as the local MCP opens)',()=
     const before=asked;
     await run('set_captions',{spans:segments});
     expect(asked).toBe(before);
-    expect(ws.doc!.tracks.captions[0]!.y!).toBeGreaterThan(0.7);
+    expect(ws.doc!.tracks.captions[0]!.y!).toBeGreaterThan(0.68);
+  });
+});
+
+// Real 16:9 webcam close-up (bold, 84 px, uppercase, outline 10 on 1920x1080): eye-finder boxes brow to chin,
+// lower lip at ~0.73. Auto once sent these lines to the top of the frame about twenty times.
+describe('16:9 close-up, real face boxes',()=>{
+  const fs=84,H=1080,lh=fs*1.3/H,ink=((fs*1.3-fs*0.72)/2-10)/H;
+  const wide=captionRoom({fontSize:fs},{width:1920,height:H});
+  const bottom=wide.bottom-lh/2;
+  const typical=[[0.183,0.845],[0.173,0.844],[0.135,0.808],[0.156,0.836],[0.147,0.881],[0.189,0.828]] as const;
+  test('the usual boxes keep the bottom, moved before or not',()=>{
+    for(const [top,bot] of typical)for(const prev of [undefined,0.889,0.21])
+      expect(chooseCaptionY({h:lh,ink,room:wide,face:{top,bottom:bot},prev})).toBeCloseTo(bottom,3);
+  });
+  test('a lower head (box to 0.93): a step down under the mouth, never the top',()=>{
+    for(const [top,bot] of [[0.21,0.902],[0.223,0.93],[0.23,0.971]] as const) {
+      const y=chooseCaptionY({h:lh,ink,room:wide,face:{top,bottom:bot}});
+      expect(y).toBeGreaterThan(bottom);
+      expect(y+lh/2).toBeLessThanOrEqual(wide.floor+1e-9);
+    }
+  });
+  test('the lower panel over the bottom: off it, over the brow, not under it',()=>{
+    const y=chooseCaptionY({h:lh,ink,room:wide,face:{top:0.135,bottom:0.808},boxes:[{x:0.1,y:0.66,w:0.8,h:0.28}]});
+    expect(y+lh/2).toBeLessThanOrEqual(0.135+0.62*(0.808-0.135));
+  });
+  test('a cut whose shots wobble between these boxes: low on screen, few moves, a panel only moves its own lines',()=>{
+    const ref16=clipRefSchema.parse({...ref,width:1920,height:1080});
+    const box=(t:number,b:number)=>({x:0.5,y:(t+b)/2,w:0.4,h:b-t});
+    const shots=[box(0.183,0.845),box(0.21,0.902),box(0.173,0.844),box(0.135,0.808),box(0.223,0.93),box(0.147,0.881)];
+    const index={segments:shots.map((f,i)=>seg(`S${i}`,i*10,i*10+10,f))};
+    const j=job();
+    const doc=buildCut({...j,clips:[{ref:ref16,words,index} as unknown as JobClip]},whole,
+      {captions:whole,graphics:[{id:'how',clip:'c1',word:32,seconds:4,placement:'bottom',reason:'panel'}]});
+    const g=doc.tracks.graphics[0]!,caps=doc.tracks.captions;
+    const under=(c:{start:number;end:number})=>c.start<g.end&&c.end>g.start;
+    expect(caps.filter(under).length).toBeGreaterThan(1);
+    for(const c of caps)if(under(c))expect(c.y!).toBeLessThan(0.4);else expect(c.y!).toBeGreaterThan(0.75);
+    let moves=0;
+    for(let i=1;i<caps.length;i++)if(caps[i]!.y!==caps[i-1]!.y)moves++;
+    expect(moves).toBeLessThanOrEqual(5);
+    expect(CAPTION_HOLD).toBeGreaterThanOrEqual(4);
   });
 });
