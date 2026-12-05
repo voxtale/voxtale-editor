@@ -12,6 +12,7 @@
   "scripts": {
     "mcp": "bun apps/editor-mcp/src/main.ts --http",
     "mcp:stdio": "bun apps/editor-mcp/src/main.ts --stdio",
+    "inbox": "bun apps/inbox/src/main.ts",
     "setup": "bun tools/setup.ts",
     "postinstall": "bun tools/setup.ts --soft",
     "build:sandbox": "sh tools/build-remotion-sandbox.sh",

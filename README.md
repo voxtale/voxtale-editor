@@ -30,6 +30,16 @@ Connecting Claude Code, Codex and Cursor, stdio, tokens and keys:
 [apps/editor-mcp/README.md](apps/editor-mcp/README.md).
 Staged CLI workflow: [docs/usage.md](docs/usage.md).
 
+## Video inbox
+
+Drop footage, write a brief, and an agent edits it (`apps/inbox`):
+
+1. `bun run inbox` watches `~/Movies/VoxTale Edits/Inbox/` (`bun run inbox install` runs it at login via launchd; `uninstall` removes it).
+2. Drop the raw files there. Once they stop growing they move to `<date>-<slug>/raw/` (files dropped within 2 min share a folder) and you get a notification.
+3. Fill in `<date>-<slug>/brief.md`: outputs (YouTube, X, Short, packaging), caption look, links to screenshot, A/V offset, style, notes. Add more footage to `raw/` meanwhile.
+4. Change its first line to `status: ready`. Nothing runs before that. The runner (default: headless `claude -p` with this MCP configured) edits, writes `report.md`, and the line becomes `done` or `failed`.
+5. Settings: `~/.config/voxtale-editor/inbox.json` (`root`, `runner`, `detached`, `notifyHook`, ...; `bun run inbox config` prints them).
+
 ## Layout
 
 | Path | What |
@@ -44,6 +54,7 @@ Staged CLI workflow: [docs/usage.md](docs/usage.md).
 | `src/native/` | Face finder and subject mask bridge (Python in `.venv`), start-up check |
 | `packages/editdoc` | `@voxtale/editdoc`: edit document types, validation, exports (OTIO, FCPXML) |
 | `packages/frames` | `@voxtale/frames`: filmstrips, frames, voice checks from local files |
+| `apps/inbox` | Video inbox watcher: drop folder, brief, runner; launchd template in `tools/inbox/` |
 | `apps/editor-mcp` | The MCP server entry and bundled fonts (Inter, Montserrat, Poppins, Oswald, display faces; see `THIRD_PARTY_NOTICES.md`) |
 | `voxtale_native/` | Python face finder (OpenCV YuNet) and subject mask (U2-Net-p, for text behind the speaker); `models/` holds both models (in git) |
 | `tests/` | Unit tests (`bun test tests`) |
