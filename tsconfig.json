@@ -23,8 +23,7 @@
     "src/**/*.tsx",
     "tests/**/*.ts",
     "packages/**/*.ts",
-    "tools/**/*.ts",
-    "apps/inbox/**/*.ts"
+    "tools/**/*.ts"
   ],
   "exclude": [
     "**/node_modules"

@@ -27,17 +27,6 @@
         "typescript": "^5.9.3",
       },
     },
-    "apps/inbox": {
-      "name": "@voxtale-editor/inbox",
-      "version": "0.1.0",
-      "dependencies": {
-        "voxtale-editor": "workspace:*",
-      },
-      "devDependencies": {
-        "@types/bun": "^1.3.3",
-        "typescript": "^5.9.3",
-      },
-    },
     "packages/editdoc": {
       "name": "@voxtale/editdoc",
       "version": "0.1.0",
@@ -297,8 +286,6 @@
     "@types/react": ["@types/react@19.3.3", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog=="],
 
     "@types/react-dom": ["@types/react-dom@19.3.0", "", { "peerDependencies": { "@types/react": "^19.3.0" } }, "sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q=="],
-
-    "@voxtale-editor/inbox": ["@voxtale-editor/inbox@workspace:apps/inbox"],
 
     "@voxtale-editor/mcp": ["@voxtale-editor/mcp@workspace:apps/editor-mcp"],
 

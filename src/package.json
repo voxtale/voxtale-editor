@@ -13,8 +13,7 @@
     "./video/editor/jobs": "./video/editor/jobs.ts",
     "./video/editor/local": "./video/editor/local.ts",
     "./video/editor/mcp": "./video/editor/local-mcp/index.ts",
-    "./video/editor/agent-sdk": "./video/editor/agent/adapters/sdk.ts",
-    "./prompts": "./services/prompts.ts"
+    "./video/editor/agent-sdk": "./video/editor/agent/adapters/sdk.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.292",
