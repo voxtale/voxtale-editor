@@ -5,7 +5,7 @@
 // the text artifacts stamped with it.
 import {registerPrompt} from '../../../services/prompts';
 import {LOG_COLOUR_SKILL_TEXT,MULTICAM_SKILL_TEXT} from './media-skill-text';
-import {BEHIND_SUBJECT_SKILL_TEXT,PAPERCRAFT_SKILL_TEXT,PIXEL_SKILL_TEXT,SCENES_SKILL_TEXT} from './scene-skill';
+import {BEHIND_SUBJECT_SKILL_TEXT,BOARD_SKILL_TEXT,PAPERCRAFT_SKILL_TEXT,PIXEL_SKILL_TEXT,SCENES_SKILL_TEXT} from './scene-skill';
 import {NOTES_SKILL_TEXT} from './skill-notes';
 import {PIXEL_FONT_NOTE} from './setup-skill-text';
 import {LOGO_SKILL_TEXT,TEMPLATES_SKILL_TEXT} from './logo-templates-skill-text';
@@ -1204,6 +1204,14 @@ ${PACE_SKILL_TEXT}
 ## The opening
 `],
 ];
+/** v36: drawn diagram boards (Board scene, ./draw), after the pixel-art section. */
+const MERGE_V36:[old:string,text:string][]=[
+  [`## Variants
+`,`${BOARD_SKILL_TEXT}
+
+## Variants
+`],
+];
 const SKILL_V34=withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34);
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35)});
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36)});

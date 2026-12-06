@@ -214,5 +214,19 @@ describe('learn and use a style',()=>{
     expect((await req('decide_rule',{id,decision:'edit',text:'Open on the strongest line of the video'})).content[0].text).toContain('[accepted]');
     expect((await req('style',{name:'talks'})).content[0].text).toContain('- Open on the strongest line of the video _(added');
     expect((await req('use_style',{name:'talks'})).isError).toBe(true);  // no edit open
+    // Drawing look: kept in style.json, brand accent until set, no sample without a renderer.
+    expect((await req('style',{name:'talks'})).content[0].text).toContain('accent #22cc88');
+    const d=(await req('set_drawing',{style:'talks',preset:'neon',stroke:{width:6}})).content[0].text as string;
+    expect(d).toContain('preset neon');
+    expect(d).toContain('stroke 6px glow');
+    expect(d).toContain('No sample');
+    await req('set_drawing',{style:'talks',palette:{accent:'#ff00aa'}});
+    const info=JSON.parse(await readFile(join(styles,'talks','style.json'),'utf8'));
+    expect(info.drawing).toEqual({preset:'neon',stroke:{width:6},palette:{accent:'#ff00aa'}});
+    expect((await req('set_drawing',{style:'talks',reset:true})).content[0].text).toContain('preset blueprint');
+    // A channel folder follows the style with no edit open.
+    const f=(await req('use_style',{name:'talks',scope:'folder',folder:dir})).content[0].text as string;
+    expect(f).toContain('now follows talks');
+    expect(JSON.parse(await readFile(join(dir,'voxtale-editor.json'),'utf8'))).toEqual({style:'talks'});
   });
 });

@@ -4,6 +4,9 @@
 import {withMotionKit} from './motion';
 import {resolvePlace,templateHtml,templateSchema} from './templates';
 import {sceneTools,type SceneJob} from './scene-tools';
+import {BOARD_MAX_SECONDS,SCENE_MAX_SECONDS,boardTokens,cueBoard,driftText,driftedBoards,type BoardRecord} from './board';
+import type {BoardElement} from './sandbox/remotion/scenes/schemas';
+import type {DrawingOverrides} from './sandbox/remotion/scenes/drawing';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {StackSpan} from '../../live/stack';
@@ -66,7 +69,11 @@ export interface Workspace {
   /** The creator chose the caption look on an earlier cut: the agent leaves it. */
   captionLookKept?:boolean;
   /** Graphic id → rendered alpha WebM, and where it sits on screen. */
-  graphics:Record<string,{webm:string;seconds:number;place:GraphicItem['placement']}>;
+  graphics:Record<string,{webm:string;seconds:number;place:GraphicItem['placement'];board?:BoardRecord}>;
+  /** Renders again the boards a recut moved (set by editorTools); render calls it first. */
+  refreshBoards?:()=>Promise<string[]>;
+  /** The board drift last reported, so the note shows once per change. */
+  boardDrift?:string;
   /** Scenes the agent wrote (write_scene): name → TSX source, gated and type-checked. */
   scenes?:Record<string,string>;
   doc?:EditDoc;
@@ -418,7 +425,10 @@ function withKeepNotes(ws:Workspace,t:ToolDef<any>):ToolDef<any> {
   return {...t,run:async(input:any)=>{
     ws.lastKeep=undefined;
     const r=await t.run(input);
-    const note=ws.lastKeep?keepText(ws.lastKeep):'';
+    const drift=t.name==='render_scene'?'':driftText(driftedBoards(ws.job,ws.doc,ws.graphics));
+    const fresh=drift&&drift!==ws.boardDrift?drift:'';
+    ws.boardDrift=drift||undefined;
+    const note=[ws.lastKeep?keepText(ws.lastKeep):'',fresh].filter(Boolean).join('\n\n');
     return note?{...r,text:`${r.text}\n\n${note}`}:r;
   }};
 }
@@ -429,15 +439,46 @@ const ITEM_PLACE={full:'full',left:'left',right:'right',lower:'bottom',top:'top'
 export function editorTools(ws:Workspace):ToolDef<any>[] {
   // Graphics render at the canvas size, the speaker's frame; another clip's size gets stretched onto it.
   const canvas=()=>(ws.job.clips.find(speaking)??ws.job.clips[0]!).ref;
-  async function renderInto(id:string,html:string,seconds:number,c:Job['clips'][number],t:number,face:Face|undefined,stills:number[],place:GraphicItem['placement'],scene?:SceneJob) {
+  async function renderInto(id:string,html:string,seconds:number,c:Job['clips'][number],t:number,face:Face|undefined,stills:number[],place:GraphicItem['placement'],scene?:SceneJob,board?:BoardRecord) {
     const ref=canvas(),width=ref.width??1920,brand=ws.job.styleUse?.graphics;
     const r=await ws.frames.graphic({id,html:withMotionKit(html),kitCss:kitCss(width,face)+(brand?.css?`\n/* brand */\n${brand.css}`:''),
       width,height:ref.height??1080,seconds,stills,backdrop:{clip:c.ref.hash,t:t+0.3},...(brand?.files.length?{files:brand.files}:{}),...(scene?{scene}:{})});
-    if(r.ok&&r.webm){ws.graphics[id]={webm:r.webm,seconds,place};await save(ws);}
+    if(r.ok&&r.webm){ws.graphics[id]={webm:r.webm,seconds,place,...(board?{board}:{})};await save(ws);}
     else delete ws.graphics[id];
     return {text:`${r.ok?'rendered':'FAILED'} ${id}\n${r.report}${r.ok?`\nstills at ${stills.map(x=>x.toFixed(1)).join(', ')}s, over the speaker`:''}`,
       ...(r.sheet?{images:jpg(r.sheet)}:{}),isError:!r.ok};
   }
+
+  // The html is unused for a scene; it keeps the in/ folder the same shape.
+  const SCENE_HTML='<!doctype html><html><head></head><body></body></html>';
+  async function renderScene(id:string,scene:SceneJob,seconds:number,anchor:{clip:string;word:number},stills:number[]):Promise<ToolResult> {
+    const c=clipOf(ws.job,anchor.clip);
+    const w=c.words.find(x=>x.id===anchor.word);
+    if(!w)throw new Error(`no word ${anchor.word} in ${anchor.clip}`);
+    if(scene.name!=='Board')return renderInto(id,SCENE_HTML,seconds,c,w.start,faceAt(c,w.start),stills,'full',scene);
+    // A board: each element on its own word, through the cut; the look from the edit's style and the board's own style prop.
+    const cued=cueBoard(ws.job,ws.doc,anchor,(scene.props.elements??[]) as BoardElement[],seconds);
+    if(!cued.elements.length)throw new Error(`every element's word is cut (${cued.dropped.join(', ')}); cue them on words the cut keeps`);
+    const {tokens,brandFonts}=boardTokens(ws.job.styleUse,scene.props.style as DrawingOverrides|undefined);
+    const props={...scene.props,elements:cued.elements,tokens,...(brandFonts.length?{brandFonts}:{})};
+    const board:BoardRecord={props:scene.props,anchor,seconds,stills,times:cued.times};
+    const r=await renderInto(id,SCENE_HTML,seconds,c,w.start,faceAt(c,w.start),stills,'full',{name:'Board',props},board);
+    const notes=[`look: ${tokens.preset}, board ${tokens.board.mode}`,
+      cued.dropped.length?`left out (word cut): ${cued.dropped.join(', ')}`:'',
+      cued.late.length?`land after the board ends (raise seconds): ${cued.late.join(', ')}`:''].filter(Boolean);
+    return {...r,text:`${r.text}\n${notes.join('\n')}`};
+  }
+  ws.refreshBoards=async()=>{
+    const moved=driftedBoards(ws.job,ws.doc,ws.graphics),done:string[]=[];
+    for(const m of moved) {
+      const b=ws.graphics[m.id]?.board;
+      if(!b)continue;
+      const r=await renderScene(m.id,{name:'Board',props:b.props},b.seconds,b.anchor,b.stills).catch((e:Error)=>({text:e.message,isError:true}));
+      done.push(`${m.id}: ${r.isError?`not re-rendered (${r.text.split('\n')[0]})`:'re-rendered to follow its words'}`);
+    }
+    ws.boardDrift=undefined;
+    return done;
+  };
 
   const tools:ToolDef<any>[]=[
     defineTool({name:'get_transcript',description:'Word-timed transcript of a clip, one phrase per line: [firstId-lastId start-end] text. Pauses are marked. Words the speaker leans on (louder, higher, longer than the words around them, measured from the sound) are marked *so*. After it: lines said more than once, each take with its word ids and how it was said, and words said twice back to back (stutters, restarts). Cut by word id.',
@@ -704,20 +745,15 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         // Own HTML: code cannot tell where it draws, so the overlay is the frame.
         return renderInto(id,html,seconds,c,w.start,face,stills.filter(t=>t<seconds),'full');
       }}),
-    ...sceneTools(ws,async(id,scene,seconds,anchor,stills)=>{
-      const c=clipOf(ws.job,anchor.clip);
-      const w=c.words.find(x=>x.id===anchor.word);
-      if(!w)throw new Error(`no word ${anchor.word} in ${anchor.clip}`);
-      // The html is unused for a scene; it keeps the in/ folder the same shape.
-      return renderInto(id,'<!doctype html><html><head></head><body></body></html>',seconds,c,w.start,faceAt(c,w.start),stills,'full',scene);
-    }),
+    ...sceneTools(ws,renderScene),
     defineTool({name:'place_graphic',description:'Put a rendered graphic on the timeline, starting on a source word (it follows that word through recuts; dropped if the word is cut). Same id again moves it.',
-      input:{id:z.string(),clip:z.string(),word:z.number().int(),seconds:z.number().min(0.5).max(15),
+      input:{id:z.string(),clip:z.string(),word:z.number().int(),seconds:z.number().min(0.5).max(BOARD_MAX_SECONDS).describe(`up to ${SCENE_MAX_SECONDS}s; a board up to ${BOARD_MAX_SECONDS}s`),
         reason:z.string().max(200),fade:fadeField,
         behindSubject:z.boolean().optional().describe('text behind the speaker: the speaker is cut out and drawn over the graphic at export (a full-frame graphic with see-through around its text; needs the subject mask model, else drawn over and reported)'),
         maskObjects:z.array(objectPromptSchema.extend({clip:z.string(),t:z.number().min(0)})).max(MASK_OBJECTS_MAX).optional().describe(MASK_OBJECTS_FIELD)},
       run:async(p)=>{
         if(!ws.graphics[p.id])throw new Error(`graphic ${p.id} has not rendered; call make_graphic, render_graphic or render_scene first`);
+        if(p.seconds>SCENE_MAX_SECONDS&&!ws.graphics[p.id]!.board)throw new Error(`graphics stay up at most ${SCENE_MAX_SECONDS}s; only a board (render_scene Board) runs up to ${BOARD_MAX_SECONDS}s`);
         for(const o of p.maskObjects??[]) {
           const c=clipOf(ws.job,o.clip);
           if(o.t>=c.ref.duration)throw new Error(`mask object on ${o.clip} at ${o.t}s: the clip is ${c.ref.duration.toFixed(2)}s long`);

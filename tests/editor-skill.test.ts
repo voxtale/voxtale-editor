@@ -5,6 +5,7 @@ import {describe,expect,test} from 'bun:test';
 import {clipRefSchema} from '@voxtale/editdoc';
 import {AGENT_SKILL_PROMPT_ID} from '../src/video/editor/agent/skill';
 import {PACE_SKILL_TEXT} from '../src/video/editor/agent/pace-skill-text';
+import {BOARD_SKILL_TEXT} from '../src/video/editor/agent/scene-skill';
 import {editorTools} from '../src/video/editor/agent/tools';
 import {newWorkspace} from '../src/video/editor/agent/session';
 import {mcpHandler,type Rpc} from '../src/video/editor/agent/mcp-protocol';
@@ -33,14 +34,23 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
+describe('skill v36',()=>{
+  test('is the active editor skill: v35 plus the drawn boards section',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(36);
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,36));
+    const v35=promptTextVersion(AGENT_SKILL_PROMPT_ID,35);
+    expect(v35).not.toContain('## Drawn diagram boards');
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toContain('## Drawn diagram boards');
+    expect(promptText(AGENT_SKILL_PROMPT_ID).replace(BOARD_SKILL_TEXT+'\n\n','')).toBe(v35);
+  });
+});
+
 describe('skill v35',()=>{
-  test('is the active editor skill: v34 plus the pace section',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(35);
-    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,35));
-    const v34=promptTextVersion(AGENT_SKILL_PROMPT_ID,34);
+  test('v34 plus the pace section',()=>{
+    const v34=promptTextVersion(AGENT_SKILL_PROMPT_ID,34),v35=promptTextVersion(AGENT_SKILL_PROMPT_ID,35);
     expect(v34).not.toContain('set_pace');
-    expect(promptText(AGENT_SKILL_PROMPT_ID)).toContain('### Edit pace (set_pace)');
-    expect(promptText(AGENT_SKILL_PROMPT_ID).replace(PACE_SKILL_TEXT+'\n','')).toBe(v34);
+    expect(v35).toContain('### Edit pace (set_pace)');
+    expect(v35.replace(PACE_SKILL_TEXT+'\n','')).toBe(v34);
   });
 });
 

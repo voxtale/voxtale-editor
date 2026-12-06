@@ -1,11 +1,14 @@
 // Built-in scenes as native Remotion components.
 // Timing rule: entrance and exit keep a fixed length at the ends; any move that
 // lasts the whole scene (float, slow zoom) runs on `life` (0 → 1), so it stretches with it.
-import {useMemo} from 'react';
+import {useMemo, useState} from 'react';
+import {continueRender, delayRender, staticFile} from 'remotion';
 import type {z} from 'zod/v4';
 import {AbsoluteFill, accentParts, clamp, curves, floatOffset, fontFamily, hookLines, interpolate, moderate, MotionBlur, proTimes, random,
   shadow, stackPath, textWidth, transitionLevel, useCurrentFrame, useInOut, useVideoConfig} from './kit';
-import {AnnotateSchema, BUILTIN_SCENES, FlashSchema, HookSchema, LowerThirdSchema, ProgressBarSchema, RecSchema, SparklesSchema, TitleSchema, WordStackSchema,
+import {Arrow, Badge, Box, Brace, Dimension, DrawBoard, FileCard, Label, Mark, Person, Pill, Terminal, Title as BoardTitle, Window} from './draw';
+import {resolveDrawing} from './drawing';
+import {AnnotateSchema, BoardSchema, BUILTIN_SCENES, type BoardElement, FlashSchema, HookSchema, LowerThirdSchema, ProgressBarSchema, RecSchema, SparklesSchema, TitleSchema, WordStackSchema,
   type BuiltinScene} from './schemas';
 
 type P<S extends z.ZodType> = z.infer<S> & {durationFrames: number};
@@ -259,7 +262,67 @@ function Hook(p: P<typeof HookSchema>) {
   );
 }
 
-const COMPONENTS = {Title, LowerThird, Hook, Annotate, Sparkles, ProgressBar, Rec, WordStack, Flash} satisfies Record<BuiltinScene, unknown>;
+
+/** Brand font files (./brand/...) the board names: loaded once before the first frame. */
+function useBrandFonts(fonts: {family: string; file: string}[] | undefined) {
+  useState(() => {
+    if (!fonts?.length) return;
+    const h = delayRender('board: brand fonts');
+    Promise.all(fonts.map(f => new FontFace(f.family, `url(${staticFile(f.file)})`).load()
+      .then(l => {(document.fonts as unknown as {add(f: FontFace): void}).add(l);}, () => undefined))).then(() => continueRender(h));
+  });
+}
+
+function Board(p: P<typeof BoardSchema>) {
+  const {width: W, height: H} = useVideoConfig();
+  useBrandFonts(p.brandFonts);
+  const d = p.tokens ?? resolveDrawing([p.style]);
+  const els = p.elements.map(e => ({...e, at: e.at ?? 0}));
+  const rect = (e: BoardElement, dw: number, dh: number) => ({x: (e.x ?? 0.5) * W, y: (e.y ?? 0.5) * H, w: (e.w ?? dw) * W, h: (e.h ?? dh) * H});
+  const byId = new Map(els.filter(e => e.id).map(e => [e.id!, e]));
+  // An arrow end: "x,y" in fractions, or the edge of a named element facing the other end.
+  const point = (ref: string | undefined, toward: [number, number] | undefined): [number, number] => {
+    const m = ref?.match(/^\s*([\d.]+)\s*,\s*([\d.]+)\s*$/);
+    if (m) return [Number(m[1]) * W, Number(m[2]) * H];
+    const e = ref ? byId.get(ref) : undefined;
+    if (!e) return [W / 2, H / 2];
+    const r = rect(e, 0.2, 0.2), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    if (!toward) return [cx, cy];
+    const dx = toward[0] - cx, dy = toward[1] - cy, gap = 16;
+    const k = Math.min(Math.abs(dx) > 1e-6 ? (r.w / 2 + gap) / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? (r.h / 2 + gap) / Math.abs(dy) : Infinity);
+    return [cx + dx * Math.min(1, k), cy + dy * Math.min(1, k)];
+  };
+  const center = (ref: string | undefined): [number, number] => point(ref, undefined);
+  return (
+    <AbsoluteFill>
+      <DrawBoard tokens={d} durationFrames={p.durationFrames} panel={p.panel}>
+        {els.map((e, i) => {
+          const at = e.at, tone = e.tone, k = `${i}`;
+          switch (e.kind) {
+            case 'title': return <BoardTitle key={k} x={(e.x ?? 0.078) * W} y={(e.y ?? 0.176) * H} text={e.text ?? ''} {...(e.sub ? {kicker: e.sub} : {})} at={at} {...(e.size ? {size: e.size} : {})} />;
+            case 'box': {const r = rect(e, 0.24, 0.24); return <Box key={k} {...r} {...(e.text ? {label: e.text} : {})} {...(e.sub ? {sub: e.sub} : {})} at={at} {...(tone ? {tone} : {})} index={i} {...(e.size ? {size: e.size} : {})} />;}
+            case 'arrow': {
+              const a = center(e.from), b = center(e.to);
+              return <Arrow key={k} from={point(e.from, b)} to={point(e.to, a)} at={at} {...(e.text ? {label: e.text} : {})} {...(e.bend ? {bend: e.bend} : {})} {...(tone ? {tone} : {})} {...(e.dashed ? {dashed: true} : {})} />;
+            }
+            case 'text': return <Label key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} text={e.text ?? ''} at={at} size={e.size ?? 34} {...(tone ? {tone} : {})} {...(e.w ? {maxWidth: e.w * W} : {})} />;
+            case 'badge': return <Badge key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} text={e.text ?? String(i)} at={at} {...(tone ? {tone} : {})} {...(e.size ? {r: e.size / 2} : {})} />;
+            case 'pill': return <Pill key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} text={e.text ?? ''} at={at} {...(tone ? {tone} : {})} />;
+            case 'terminal': return <Terminal key={k} {...rect(e, 0.36, 0.36)} lines={e.lines ?? (e.text ? [e.text] : [])} at={at} {...(e.sub ? {title: e.sub} : {})} />;
+            case 'file': {const r = rect(e, 0.078, 0.176); return <FileCard key={k} {...r} {...(e.text ? {name: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;}
+            case 'window': return <Window key={k} {...rect(e, 0.4, 0.45)} {...(e.text ? {title: e.text} : {})} at={at} index={i} />;
+            case 'person': return <Person key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} size={(e.h ?? 0.12) * H} {...(e.text ? {label: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;
+            case 'brace': return <Brace key={k} x={(e.x ?? 0.3) * W} y={(e.y ?? 0.7) * H} length={(e.side === 'left' || e.side === 'right' ? (e.h ?? 0.3) * H : (e.w ?? 0.3) * W)} side={e.side ?? 'down'} {...(e.text ? {label: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;
+            case 'tick': case 'cross': return <Mark key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} kind={e.kind} at={at} {...(e.size ? {size: e.size} : {})} />;
+            case 'dimension': return <Dimension key={k} x={(e.x ?? 0.3) * W} y={(e.y ?? 0.7) * H} length={(e.w ?? 0.24) * W} {...(e.text ? {label: e.text} : {})} at={at} />;
+          }
+        })}
+      </DrawBoard>
+    </AbsoluteFill>
+  );
+}
+
+const COMPONENTS = {Title, LowerThird, Hook, Annotate, Sparkles, ProgressBar, Rec, WordStack, Flash, Board} satisfies Record<BuiltinScene, unknown>;
 
 /** Built-in scene registry: schema and defaults from schemas.ts, plus the component. */
 export const SCENES = Object.fromEntries(Object.entries(BUILTIN_SCENES).map(([k, v]) => [k, {...v, Component: COMPONENTS[k as BuiltinScene] as React.FC<any>}])) as

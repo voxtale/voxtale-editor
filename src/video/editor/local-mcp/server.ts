@@ -43,6 +43,8 @@ import {NEW_VERSION_DESCRIPTION,RESTORE_VERSION_DESCRIPTION,TRASH_DESCRIPTION,VE
 import {stylesRoot} from '../styles/folder';
 import {migrateGlobalRules} from '../styles/style-rules';
 import {isPreset,useStyle} from '../styles/use';
+import {findPointer} from '../styles/pointer';
+import {drawingSample} from '../styles/drawing-sample';
 import {OPEN_MEDIA_NOTE} from '../agent/media-skill-text';
 import {clipFiles,clipLines,finalDoc,hasProject,keepProject,loadProject,openProject,projectAt,renderProject,sheetOf,
   type At,type OpenFile,type Ports,type Project,type Role} from './project';
@@ -103,6 +105,10 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
   let ports:Promise<Ports>|undefined;
   const portsOf=()=>(ports??=facesOf().then(faces=>({...(faces?{faces}:{}),...(o.fontsDir?{fontsDir:o.fontsDir}:{}),
     ...(graphics?{html:localGraphicsRenderer({home:o.graphicsHome??join(homedir(),'.voxtale-editor'),...(o.fontsDir?{fontsDir:o.fontsDir}:{})})}:{})})));
+  // set_drawing's sample board: boards are a Remotion scene, whichever engine renders HTML graphics.
+  let sampler:ReturnType<typeof localGraphicsRenderer>|undefined;
+  const sample=graphics?(tokens:Parameters<typeof drawingSample>[1],brand:Parameters<typeof drawingSample>[2])=>
+    drawingSample(sampler??=localGraphicsRenderer({home:o.graphicsHome??join(homedir(),'.voxtale-editor'),...(o.fontsDir?{fontsDir:o.fontsDir}:{})},'remotion'),tokens,brand):undefined;
 
   let at:At|undefined;
   let open:{p:Project;ws:Workspace}|undefined;
@@ -169,10 +175,14 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
         const a=projectAt(folderOf(folder)),lines:string[]=[];
         const log=(l:string)=>{lines.push(l);console.error(l);ctx.progress(lines.length,undefined,l.trim());};
         const of=(files as {path:string;role:string}[]).map(f=>{const [role,voice,synced]=ROLES[f.role]!;return {path:f.path,role,voice,synced} satisfies OpenFile;});
-        const styled=style&&!isPreset(style)?await useStyle(await root(),style,usage):undefined;
+        // No style given: the nearest voxtale-editor.json at or above the footage folder names the channel's style.
+        const pointer=style?undefined:await findPointer(a.folder);
+        if(pointer)log(`style ${pointer.style} from ${pointer.file}`);
+        const named=style??pointer?.style;
+        const styled=named&&!isPreset(named)?await useStyle(await root(),named,usage):undefined;
         // Opening again starts over: the edit there stays as a version.
         if(hasProject(a)){const v=await newVersion(a.dir,'open started over');log(`the edit before this open is kept as v${v.same?v.frozen.at(-1)!.n:v.current-1} (versions, restore_version)`);}
-        await openProject(a,{files:of,...(format?{format}:{}),...(style&&!styled?{style}:{}),...(styled?{styled}:{}),...(target?{target}:{}),...(note?{instruction:note}:{}),proxies:proxies!==false,vision},log);
+        await openProject(a,{files:of,...(format?{format}:{}),...(named&&!styled?{style:named}:{}),...(styled?{styled}:{}),...(target?{target}:{}),...(note?{instruction:note}:{}),proxies:proxies!==false,vision},log);
         await load(a);
         return {text:`${lines.join('\n')}\n\nOpen: ${a.folder}\nclips:\n${clipLines(open!.ws)}${await missing()}\n\n${brief(open!.ws)}`};
       }},
@@ -196,6 +206,9 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
         fast:z.boolean().optional().describe('copy passages of untouched footage straight from the source instead of encoding them (much faster for plain talk); off by default: only when the creator asks for a fast render')},
       run:async({out,width,height,fps,fit,fast},ctx)=>{
         const {a,p,ws}=current();
+        // Boards a recut moved render again first, so each element still lands on its word.
+        const boards=await ws.refreshBoards?.()??[];
+        if(boards.length)await keepProject(a,p,ws);
         let last=-1;
         const output={...(width?{width}:{}),...(height?{height}:{}),...(fps?{fps}:{}),...(fit?{fit}:{})};
         const r=await renderProject(a,p,ws,{...(out?{out}:{}),...(fast?{fast:true}:{}),...(o.fontsDir?{fontsDir:o.fontsDir}:{}),output,progress:f=>{
@@ -204,7 +217,7 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
         }});
         const x=r.actual,canvas=ws.doc!.canvas;
         const shaped=(width||height)&&(x.width!==canvas.width||x.height!==canvas.height)?` (cut composed at ${canvas.width}x${canvas.height}, ${fit==='cover'?'cropped to fill':'scaled whole with black bars'})`:'';
-        return {text:`${r.file} (${r.seconds.toFixed(0)}s to render${r.encoder?`, ${r.encoder}`:''}${r.copiedFrames?`, ${Math.round(100*r.copiedFrames/Math.max(1,r.frames))}% copied from the footage`:''})\nfile: ${x.width}x${x.height}, ${+x.fps.toFixed(3)} fps, ${x.duration.toFixed(2)}s${shaped}${r.skipped.length?`\nleft out: ${r.skipped.join(', ')}`:''}${r.unmasked.length?`\nover the speaker, not behind: ${r.unmasked.join('; ')}`:''}${r.loudness.length?`\nloudness:\n- ${r.loudness.join('\n- ')}`:''}${r.graded.length?`\ngraded: ${r.graded.join(', ')}`:''}`};
+        return {text:`${r.file} (${r.seconds.toFixed(0)}s to render${r.encoder?`, ${r.encoder}`:''}${r.copiedFrames?`, ${Math.round(100*r.copiedFrames/Math.max(1,r.frames))}% copied from the footage`:''})\nfile: ${x.width}x${x.height}, ${+x.fps.toFixed(3)} fps, ${x.duration.toFixed(2)}s${shaped}${r.skipped.length?`\nleft out: ${r.skipped.join(', ')}`:''}${r.unmasked.length?`\nover the speaker, not behind: ${r.unmasked.join('; ')}`:''}${r.loudness.length?`\nloudness:\n- ${r.loudness.join('\n- ')}`:''}${r.graded.length?`\ngraded: ${r.graded.join(', ')}`:''}${boards.length?`\nboards: ${boards.join('; ')}`:''}`};
       }},
 
     {name:'download',description:DOWNLOAD_DESCRIPTION,
@@ -309,7 +322,8 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
         if(scratch)done.push(...await trashScratch(a.dir,'all',o.trash));
         return {text:done.length?`In the Trash (recoverable): ${done.join(', ')}`:'Nothing to trash.'};
       }},
-    ...styleTools({root,current:()=>open&&at?{ws:open.ws,keep:()=>keepProject(at!,open!.p,open!.ws)}:undefined}),
+    ...styleTools({root,current:()=>open&&at?{ws:open.ws,keep:()=>keepProject(at!,open!.p,open!.ws)}:undefined,
+      folder:()=>at?.folder,...(sample?{sample}:{})}),
     ...(harness?labelTools({current:()=>open&&at?{dir:at.dir,ws:open.ws,keep:()=>keepProject(at!,open!.p,open!.ws)}:undefined,
       changed:()=>notify()('notifications/tools/list_changed',{})}):[]),
   ];

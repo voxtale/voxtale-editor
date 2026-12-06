@@ -10,6 +10,7 @@ import {copyFile,mkdir,readdir,readFile,rename,writeFile} from 'node:fs/promises
 import {homedir} from 'node:os';
 import {basename,extname,join,resolve} from 'node:path';
 import type {Targets} from './targets';
+import type {DrawingOverrides} from '../agent/sandbox/remotion/scenes/drawing';
 
 export const stylesRoot=(root?:string)=>resolve(root??process.env.VOXTALE_STYLES??join(homedir(),'.voxtale-editor','styles'));
 
@@ -42,6 +43,8 @@ export interface StyleInfo {
   references?:string[];
   /** Measured targets per usage ("long", "short", "intro"...). */
   measured?:Record<string,Measured>;
+  /** Drawn diagram look (boards): a preset and the tokens changed from it (set_drawing). */
+  drawing?:DrawingOverrides;
 }
 export interface Style {slug:string;dir:string;info:StyleInfo;rules:string}
 

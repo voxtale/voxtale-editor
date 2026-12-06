@@ -9,7 +9,7 @@ import {gate} from '../../graphics/gate';
 
 export const SCENES_DIR=join(import.meta.dir,'sandbox','remotion','scenes');
 /** What a scene file may import. */
-export const SCENE_IMPORTS:ReadonlySet<string>=new Set(['react','remotion','zod/v4','./kit','./pixel','./paper','./types']);
+export const SCENE_IMPORTS:ReadonlySet<string>=new Set(['react','remotion','zod/v4','./kit','./draw','./pixel','./paper','./types']);
 const MAX_ERRORS=12;
 
 export interface SceneCheck {ok:boolean;errors:string[];/** Set when the type check could not run (no react/remotion types here). */note?:string}

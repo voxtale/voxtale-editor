@@ -1,6 +1,7 @@
 // Props of the built-in scenes: zod schemas and defaults. Pure data, so the
 // agent tools (Bun) and the Remotion sandbox share them.
 import {z} from 'zod/v4';
+import {DrawingOverridesSchema, DrawingSchema, TONES} from './drawing';
 
 /** Fonts the renderer ships (public/fonts). */
 export const FONTS = ['Inter', 'JetBrains Mono'] as const;
@@ -74,6 +75,33 @@ export const HookSchema = z.object({
   font: font(), fontWeight: weight(), fontSize: num(24, 200), radius: num(0, 60), shadowOpacity: num(0, 1, 0.05), speed,
 });
 
+
+const frac = () => num(0, 1, 0.001);
+export const BOARD_KINDS = ['title', 'box', 'arrow', 'text', 'badge', 'pill', 'terminal', 'file', 'window', 'person', 'brace', 'tick', 'cross', 'dimension'] as const;
+export const BoardElementSchema = z.object({
+  kind: z.enum(BOARD_KINDS),
+  id: z.string().max(40).optional().describe('name, for arrows to connect'),
+  word: z.number().int().optional().describe('word id it lands on (anchor clip, or `clip`); code turns it into its second in the cut'),
+  clip: z.string().optional(),
+  at: z.number().min(0).optional().describe('seconds from the board start; set by code from `word`'),
+  x: frac().optional(), y: frac().optional(), w: frac().optional(), h: frac().optional(),
+  text: z.string().max(200).optional(), sub: z.string().max(120).optional(),
+  lines: z.array(z.string().max(120)).max(12).optional().describe('terminal lines, typed one after another'),
+  from: z.string().optional().describe('arrow: element id or "x,y" (fractions)'), to: z.string().optional(),
+  bend: num(-400, 400).optional(), dashed: z.boolean().optional(),
+  side: z.enum(['down', 'up', 'left', 'right']).optional().describe('brace: which way it opens'),
+  tone: z.enum(TONES).optional(), size: num(12, 200).optional(),
+});
+export type BoardElement = z.infer<typeof BoardElementSchema>;
+
+export const BoardSchema = z.object({
+  style: DrawingOverridesSchema.describe('one-off look: {preset: blueprint|editorial|neon|paper, palette, board:{mode: card|panel|transparent}, ...}; over the edit\'s style'),
+  panel: z.enum(['left', 'right']).describe('board.mode panel: which side the board takes'),
+  elements: z.array(BoardElementSchema).min(1).max(40),
+  tokens: DrawingSchema.optional().describe('set by code: the resolved look'),
+  brandFonts: z.array(z.object({family: z.string(), file: z.string()})).max(4).optional().describe('set by code'),
+});
+
 export const BUILTIN_SCENES = {
   Title: {
     schema: TitleSchema, about: 'Full-screen title on a solid background; pro reveals word by word.',
@@ -106,6 +134,10 @@ export const BUILTIN_SCENES = {
   WordStack: {
     schema: WordStackSchema, about: '"3D" stacked words: each lands with a blur reveal while the group pulls back.',
     defaults: {text: 'Let me show you how *3D* this can look', times: '', every: 0.22, x: 0.5, y: 0.45, width: 0.6, height: 0.3, seed: 1, font: 'Inter', fontWeight: 700, fontSize: 90, color: '#ffffff', keyFont: 'Inter', keyItalic: true, keySize: 220, keyColor: '#ffffff', zoom: 0.25, blur: 24, shadowBlur: 20, shadowOpacity: 0.4},
+  },
+  Board: {
+    schema: BoardSchema, about: 'Drawn diagram that builds up as it is said: each element lands on its own word and draws on (blueprint, editorial, neon or paper look). Up to 90 s.',
+    defaults: {style: {}, panel: 'right', elements: [{kind: 'title', text: 'Title', at: 0}]},
   },
   Flash: {
     schema: FlashSchema, about: 'Transition: glow grows to a full white frame at its middle; place it across a cut.', transition: true,

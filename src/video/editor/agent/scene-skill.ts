@@ -185,3 +185,62 @@ export const BEHIND_SUBJECT_SKILL_TEXT = `### Text behind the speaker
 - Use it on a full-frame graphic that is see-through around its text, with the text large and partly behind the speaker, never so far behind that the word stops reading. Once or twice a video, on a line that matters.
 - Not over b-roll (the speaker is not on screen there) or a pip shot.
 - Needs the subject mask model; without it the graphic is drawn over the speaker and the render reports it. The stills you check do not show the cut-out: judge the overlap from the speaker's place in the frame.`;
+
+/** Drawn diagram boards (the Board scene, ./draw): skill v36. The tsx example is checked by the scene gate in tests. */
+export const BOARD_SKILL_TEXT = `## Drawn diagram boards
+
+A board explains while the speaker talks: boxes, arrows, a terminal or a file draw on one by one, each on the word that names it. Use one when the creator explains how something works (a flow, a before and after, parts of a system); not for a single fact (a text card does that).
+
+### The Board scene
+\`render_scene\` with scene \`Board\`, then \`place_graphic\` on the anchor word. Each element names its \`word\` (word id); code turns words into seconds through the cut, so a recut moves each element with its word, and an element whose word is cut is left out (arrows to it too). \`render\` draws drifted boards again by itself. Up to 90 s; other scenes stay at 15 s.
+\`\`\`json
+{"scene": "Board", "seconds": 24, "anchor": {"clip": "a1", "word": 812},
+ "props": {"style": {}, "panel": "right", "elements": [
+  {"kind": "title", "text": "How a deploy works", "sub": "FIG. 01", "word": 812},
+  {"kind": "box", "id": "repo", "x": 0.1, "y": 0.42, "w": 0.2, "h": 0.2, "text": "repo", "sub": "your code", "word": 820},
+  {"kind": "box", "id": "ci", "x": 0.4, "y": 0.42, "w": 0.2, "h": 0.2, "text": "CI", "sub": "tests run", "word": 829},
+  {"kind": "arrow", "from": "repo", "to": "ci", "text": "push", "word": 826},
+  {"kind": "box", "id": "prod", "x": 0.7, "y": 0.42, "w": 0.2, "h": 0.2, "text": "prod", "tone": "good", "word": 841},
+  {"kind": "arrow", "from": "ci", "to": "prod", "text": "green", "word": 838},
+  {"kind": "cross", "x": 0.5, "y": 0.72, "word": 850},
+  {"kind": "text", "x": 0.5, "y": 0.8, "text": "red: nothing ships", "tone": "bad", "word": 851}]}}
+\`\`\`
+Kinds: title, box, arrow, text, badge, pill, terminal (\`lines\` typed one after another), file, window, person, brace (\`side\`), tick, cross, dimension. Place by fractions of the frame (x, y: top-left for boxes, centre for marks and text). An arrow's \`from\`/\`to\` is an element id or "x,y"; \`bend\` curves it. \`tone\`: ink, muted, accent, good, warn, bad.
+
+### Timing
+- Draw only what is said: each element on the word that names it, never ahead of the speech. Code starts it a little before the word (the style's lead, 0.1-0.3 s).
+- One new thing every 1-3 s. Words closer than 0.5 s: land them together or skip one.
+- The board holds a beat after the last element (0.8 s or more) before it fades; end it on the line that closes the idea.
+- The result names elements left out (their word is cut) and elements landing after the end: fix seconds or the word.
+
+### Layout
+- Title top-left. Steps read left to right, causes above effects. Three to six boxes; more is two boards.
+- Same-rank boxes share a size and a row. Arrows go box edge to box edge; labels short (one or two words).
+- Keep a margin of 8% round the frame; in vertical, leave the bottom quarter for captions.
+- \`style.board.mode\`: card (full frame, a cutaway), panel (the board on one side, the speaker on the other; \`panel\` picks the side), transparent (lines over the footage). Panel suits a talking head; lay elements inside that half.
+- Check the stills: every label reads, nothing touches, the last still shows the whole idea.
+
+### The look
+The look comes from the edit's style: \`set_drawing\` sets a style's preset (blueprint, the default; editorial; neon; paper) and any tokens (palette, board, stroke, fonts, motion) and returns a sample board; unset colours and fonts follow the brand. \`use_style\` with scope "folder" points a channel's folder at a style, so every video opened under it gets that look. A board's own \`style\` prop wins over all of these: use it for a one-off only (\`{"preset": "neon"}\`), never to restyle a channel. Keep one look for the whole video.
+
+### Your own board (write_scene and ./draw)
+For a layout Board cannot make, write a scene with the same pieces. Place in px of the 1080-short-side frame; you set each \`at\` (seconds from the scene start) from the words' times, so it does not follow a recut by itself: render it again after one.
+\`\`\`tsx
+import {z} from './kit';
+import {DrawBoard, Title, Box, Arrow, Terminal, Mark} from './draw';
+import type {SceneBase} from './types';
+export const schema = z.object({preset: z.enum(['blueprint', 'editorial', 'neon', 'paper'])});
+export const defaultProps: z.infer<typeof schema> = {preset: 'blueprint'};
+export default function Scene(p: z.infer<typeof schema> & SceneBase) {
+  return <DrawBoard preset={p.preset} durationFrames={p.durationFrames}>
+    <Title text="Cache or database" kicker="FIG. 02" at={0} />
+    <Box x={180} y={420} w={380} h={220} label="cache" sub="fast, forgets" at={0.8} />
+    <Box x={1360} y={420} w={380} h={220} label="database" sub="slow, keeps" at={2.4} index={1} />
+    <Arrow from={[560, 530]} to={[1360, 530]} label="miss" at={3.6} bend={-80} />
+    <Terminal x={560} y={760} w={800} h={220} lines={['GET /user/42', 'cache miss', '200 in 41 ms']} at={4.4} />
+    <Mark x={1800} y={300} kind="tick" at={6.2} />
+  </DrawBoard>;
+}
+\`\`\`
+- Wrap everything in DrawBoard (it draws the ground, fades in and out, and passes the look down). useDrawing() gives the tokens; useDrawOn(at) and useTyped(text, at) drive your own shapes.
+- Other parts: Line, Label, Pill, Badge, FileCard, Window, Person, Brace, Dimension, Ticks.`;

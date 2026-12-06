@@ -8,6 +8,7 @@ import {animations,learnedRules,mustStyle,rulesBody,type Style} from './folder';
 import {brandKit,brandLines,graphicsBrand,type GraphicsBrand} from './brand';
 import {withTargets} from './targets';
 import {RULES_MAX} from '../rules';
+import type {BrandColors,DrawingOverrides} from '../agent/sandbox/remotion/scenes/drawing';
 
 /** What an edit keeps of its style (in .edit/project.json, with the job). */
 export interface StyleUse {
@@ -19,6 +20,11 @@ export interface StyleUse {
   /** Accepted rules from rules.md: the brief's standing rules. */
   rules:string[];
   graphics?:GraphicsBrand;
+  /** Drawing tokens for boards, lowest first (the style's style.json drawing). */
+  drawing?:DrawingOverrides[];
+  /** Brand colours and font files boards fall back on for tokens left unset. */
+  brandColors?:BrandColors;
+  brandFonts?:{heading?:string;body?:string};
 }
 
 /** rules.md past this many characters is cut in the brief: the file stays whole. */
@@ -36,7 +42,8 @@ export async function useStyle(root:string,name:string,usage?:string):Promise<{u
   const base=styleFor(s.info.base,brandKit(s.info.brand));
   const style:EditStyle={...(m?withTargets(base,m.targets):base),id:s.slug.slice(0,80),name:s.info.name.slice(0,80)};
   const g=graphicsBrand(s);
-  return {style,use:{slug:s.slug,dir:s.dir,...(u?{usage:u}:{}),lines:await styleLines(s,u,g),rules:learnedRules(s.rules).slice(0,RULES_MAX).map(r=>r.text),...(g?{graphics:g}:{})}};
+  return {style,use:{slug:s.slug,dir:s.dir,...(u?{usage:u}:{}),lines:await styleLines(s,u,g),rules:learnedRules(s.rules).slice(0,RULES_MAX).map(r=>r.text),...(g?{graphics:g}:{}),
+    ...(s.info.drawing?{drawing:[s.info.drawing]}:{}),...(s.info.brand?.colors?{brandColors:s.info.brand.colors}:{}),...(s.info.brand?.fonts?{brandFonts:s.info.brand.fonts}:{})}};
 }
 
 export async function styleLines(s:Style,usage:string|undefined,g:GraphicsBrand|undefined):Promise<string[]> {

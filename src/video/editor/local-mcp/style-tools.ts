@@ -11,13 +11,41 @@ import {fetchReference,learnStyle} from '../styles/learn';
 import {decideStyleRule,loadProposals,proposeStyleRule,type StyleRule} from '../styles/style-rules';
 import {useStyle} from '../styles/use';
 import {bundledFontList} from '../../fonts';
+import {boardTokens} from '../agent/board';
+import {DrawingOverridesSchema,PRESET_NAMES,type Drawing,type DrawingOverrides} from '../agent/sandbox/remotion/scenes/drawing';
+import {graphicsBrand} from '../styles/brand';
+import {writePointer} from '../styles/pointer';
+import type {Style} from '../styles/folder';
 
 export interface StyleToolsHost {
   /** Style folders' root (the old global rules moved in). */
   root():Promise<string>;
   /** The open edit, and how to keep its job after a change. */
   current():{ws:Workspace;keep():Promise<void>}|undefined;
+  /** The open edit's footage folder. */
+  folder?():string|undefined;
+  /** The sample board in these tokens as a PNG (the graphics renderer); absent without one. */
+  sample?(tokens:Drawing,brand:{fonts:{family:string;file:string}[];files:{name:string;path:string}[]}):Promise<{png:Uint8Array}|{error:string}>;
 }
+
+/** A style's drawing tokens as they resolve (brand fallback, contrast), and the brand fonts a board loads. */
+export function styleDrawing(s:Style):{tokens:Drawing;fonts:{family:string;file:string}[];files:{name:string;path:string}[]} {
+  const g=graphicsBrand(s);
+  const r=boardTokens({slug:s.slug,dir:s.dir,lines:[],rules:[],...(g?{graphics:g}:{}),...(s.info.drawing?{drawing:[s.info.drawing]}:{}),
+    ...(s.info.brand?.colors?{brandColors:s.info.brand.colors}:{}),...(s.info.brand?.fonts?{brandFonts:s.info.brand.fonts}:{})},undefined);
+  return {tokens:r.tokens,fonts:r.brandFonts,files:g?.files??[]};
+}
+/** One line per token group, for the style tool and set_drawing. */
+export const drawingText=(d:Drawing,set?:DrawingOverrides)=>[`preset ${d.preset}${set?` (changed: ${Object.keys(set).filter(k=>k!=='preset').join(', ')||'nothing'})`:' (default)'}`,
+  `palette ${Object.entries(d.palette).map(([k,v])=>`${k} ${Array.isArray(v)?v.join('/'):v}`).join(', ')}`,
+  `board ${d.board.mode}, ${d.board.texture}, ${d.board.background}`,`stroke ${d.stroke.width}px ${d.stroke.style}; fill ${d.fill}; radius ${d.radius}; shadow ${d.shadow}`,
+  `fonts title ${d.fonts.title} ${d.fonts.titleWeight}, label ${d.fonts.label} ${d.fonts.labelWeight}, code ${d.fonts.code}, case ${d.fonts.case}`,
+  `motion ${d.motion.draw}, shapes ${d.motion.shapeSeconds}s, ${d.motion.charsPerSecond} chars/s, lead ${d.motion.lead}s`].join('\n');
+const deep=(a:DrawingOverrides,b:DrawingOverrides):DrawingOverrides=>{
+  const out:Record<string,unknown>={...a};
+  for(const [k,v] of Object.entries(b))if(v!==undefined)out[k]=v&&typeof v==='object'&&!Array.isArray(v)?{...(a as Record<string,object>)[k],...v}:v;
+  return out as DrawingOverrides;
+};
 
 const PRESETS=Object.keys(STYLE_PRESETS) as [string,...string[]];
 const hex=z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -39,7 +67,7 @@ export function styleTools(h:StyleToolsHost):McpTool[] {
       input:{},run:async()=>{
         const all=await listStyles(await h.root());
         const using=h.current()?.ws.job.styleUse?.slug;
-        return {text:[all.length?all.map(s=>`- ${s.slug}${s.slug===using?' (this edit)':''}: ${s.info.name}${s.info.description?` — ${s.info.description}`:''}; ${learnedRules(s.rules).length} rule(s)${s.info.measured?`, measured: ${Object.keys(s.info.measured).join(', ')}`:''}${s.info.brand?', brand':''}`).join('\n'):'No style folders yet (create_style makes one).',
+        return {text:[all.length?all.map(s=>`- ${s.slug}${s.slug===using?' (this edit)':''}: ${s.info.name}${s.info.description?` — ${s.info.description}`:''}; ${learnedRules(s.rules).length} rule(s)${s.info.measured?`, measured: ${Object.keys(s.info.measured).join(', ')}`:''}${s.info.brand?', brand':''}, drawing ${s.info.drawing?.preset??'blueprint'}`).join('\n'):'No style folders yet (create_style makes one).',
           `Presets: ${PRESETS.join(', ')}.`,`Folder: ${await h.root()}`].join('\n')};
       }},
 
@@ -50,6 +78,7 @@ export function styleTools(h:StyleToolsHost):McpTool[] {
         return {text:[`${s.info.name} (${s.dir})${s.info.base?`, from preset ${s.info.base}`:''}`,'--- rules.md ---',s.rules.trim(),'---',
           s.info.measured?Object.entries(s.info.measured).map(([u,m])=>`Measured "${u}" (${m.videos.length} video(s)):\n${m.summary.map(l=>`- ${l}`).join('\n')}`).join('\n'):'Not measured: learn_style.',
           s.info.brand?`Brand: ${JSON.stringify(s.info.brand)}`:'No brand: add_style_file and set_brand.',
+          `Drawing (boards; set_drawing changes it):\n${drawingText(styleDrawing(s).tokens,s.info.drawing)}`,
           `Fonts shipped with the editor (set_captions font; graphics by name): ${bundledFontList()}.`,
           pending.length?`Waiting for the creator:\n${pending.map(ruleLine).join('\n')}`:''].filter(Boolean).join('\n')};
       }},
@@ -80,6 +109,27 @@ export function styleTools(h:StyleToolsHost):McpTool[] {
         return {text:`Brand of ${saved.slug}: ${JSON.stringify(saved.info.brand)}${h.current()?.ws.job.styleUse?.slug===saved.slug?' (new graphics in this edit use it; colours on captions take effect at the next open)':''}`};
       }},
 
+    {name:'set_drawing',description:`Set a style's look for drawn diagram boards (render_scene Board): a preset (${PRESET_NAMES.join(', ')}; default blueprint) and only the tokens you pass, kept in style.json "drawing". Unset colours and fonts come from the brand (ink from text, accent from accent, board from background), then the preset; contrast is fixed by code. Returns the tokens and a sample board, so the look is checked before any video. reset:true starts again from the preset.`,
+      input:{style:z.string(),preset:z.enum(PRESET_NAMES).optional(),
+        palette:DrawingOverridesSchema.shape.palette,board:DrawingOverridesSchema.shape.board,stroke:DrawingOverridesSchema.shape.stroke,
+        fill:DrawingOverridesSchema.shape.fill,radius:DrawingOverridesSchema.shape.radius,shadow:DrawingOverridesSchema.shape.shadow,
+        fonts:DrawingOverridesSchema.shape.fonts,motion:DrawingOverridesSchema.shape.motion,
+        reset:z.boolean().optional().describe('drop the changes kept so far first')},
+      run:async({style,reset,...given})=>{
+        const s=await mustStyle(await h.root(),style);
+        const asked=DrawingOverridesSchema.parse(Object.fromEntries(Object.entries(given).filter(([,v])=>v!==undefined)));
+        const drawing=deep(reset?{}:s.info.drawing??{},asked);
+        const saved=await saveInfo(s,{...s.info,drawing});
+        await refresh(saved.slug);
+        const d=styleDrawing(saved);
+        const sample=h.sample?await h.sample(d.tokens,{fonts:d.fonts,files:d.files}).catch((e:Error)=>({error:e.message})):{error:'no graphics renderer here'};
+        const using=h.current()?.ws.job.styleUse?.slug===saved.slug;
+        return {text:[`Drawing of ${saved.slug} (style.json "drawing": ${JSON.stringify(drawing)}):`,drawingText(d.tokens,drawing),
+          using?'Boards rendered from now on in this edit use it.':'',
+          'png' in sample?'Sample board below (near its end, over grey where the board is see-through).':`No sample: ${sample.error.split('\n').slice(-3).join(' ')}`].filter(Boolean).join('\n'),
+          ...('png' in sample?{images:[{data:sample.png,mime:'image/png'}]}:{})};
+      }},
+
     {name:'learn_style',description:'Measure reference videos on this machine (no model, no cost): cuts and shot lengths, punch-in zooms, jump cuts, flashes, slow transitions, still inserts, cuts on the beat, captions against the words, words per minute and pauses, loudness and music under the voice, picture look. Writes ranges into the style (style.json, rules.md) and REPORT.md, and contact sheets to look at. Word times come from <video>.words.json next to each video; without it, speech and caption timing are skipped. url: download one reference with yt-dlp first (only a link the creator gave). Takes a few minutes per 10 minutes of video. Look at the sheets, then write what they show into rules.md with the creator.',
       input:{style:z.string(),paths:z.array(z.string()).optional().describe('video files or folders of them (absolute)'),url:z.string().url().optional(),
         usage:z.string().max(40).optional().describe('what these references are for: long, short, intro... (default: default)'),
@@ -100,10 +150,19 @@ export function styleTools(h:StyleToolsHost):McpTool[] {
           'The ranges are in style.json and rules.md. Look at the sheets, tell the creator what you see, and write the rules they agree with into rules.md.'].filter(Boolean).join('\n')};
       }},
 
-    {name:'use_style',description:'Make the open edit follow a style folder: its rules.md, measured pace and loudness, brand and learned rules load into the brief. Ask the creator which style when they have several.',
-      input:{name:z.string(),usage:z.string().max(40).optional()},
-      run:async({name,usage})=>{
+    {name:'use_style',description:'Make the open edit follow a style folder: its rules.md, measured pace and loudness, brand, drawing look and learned rules load into the brief. Ask the creator which style when they have several. scope "folder" also writes voxtale-editor.json in a folder (default the footage folder; give a channel\'s folder to cover all its videos): every video opened under it without a style follows this one.',
+      input:{name:z.string(),usage:z.string().max(40).optional(),scope:z.enum(['edit','folder']).optional().describe('edit (default): this edit only; folder: this edit and every later one under the folder'),
+        folder:z.string().optional().describe('scope folder: the folder to point (absolute); default the open edit\'s footage folder')},
+      run:async({name,usage,scope,folder})=>{
         const c=h.current();
+        let pointed='';
+        if(scope==='folder') {
+          const s=await mustStyle(await h.root(),name);
+          const dir=folder??h.folder?.();
+          if(!dir)return {text:'Which folder? Give folder (no edit is open).',isError:true};
+          pointed=`Folder ${dir} now follows ${s.slug} (${await writePointer(dir,s.slug)}): open uses it for every video under it when no style is given.`;
+          if(!c)return {text:pointed};
+        }
         if(!c)return {text:'No edit open: open (with style) or resume first.',isError:true};
         const r=await useStyle(await h.root(),name,usage);
         // The caption look the agent or creator already set stays.
@@ -111,7 +170,7 @@ export function styleTools(h:StyleToolsHost):McpTool[] {
         c.ws.job.styleUse=r.use;c.ws.job.rules=r.use.rules;
         await c.keep();
         const p=r.style.pace;
-        return {text:[`This edit follows ${r.use.slug}${r.use.usage?` (${r.use.usage})`:''}: about ${p.targetCutsPerMinute} cuts/min, pauses over ${p.maxPauseSeconds}s trimmed, shots at least ${p.minShotSeconds}s, zooms ${p.zoomFrequency}, ${r.style.audio.loudnessLufs} LUFS.`,
+        return {text:[pointed,`This edit follows ${r.use.slug}${r.use.usage?` (${r.use.usage})`:''}: about ${p.targetCutsPerMinute} cuts/min, pauses over ${p.maxPauseSeconds}s trimmed, shots at least ${p.minShotSeconds}s, zooms ${p.zoomFrequency}, ${r.style.audio.loudnessLufs} LUFS.`,
           ...r.use.lines,r.use.rules.length?`Standing rules:\n${r.use.rules.map(x=>`- ${x}`).join('\n')}`:''].filter(Boolean).join('\n')};
       }},
 
