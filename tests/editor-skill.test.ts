@@ -4,6 +4,7 @@ import {BUNDLED_FONTS} from '../src/video/fonts';
 import {describe,expect,test} from 'bun:test';
 import {clipRefSchema} from '@voxtale/editdoc';
 import {AGENT_SKILL_PROMPT_ID} from '../src/video/editor/agent/skill';
+import {PACE_SKILL_TEXT} from '../src/video/editor/agent/pace-skill-text';
 import {editorTools} from '../src/video/editor/agent/tools';
 import {newWorkspace} from '../src/video/editor/agent/session';
 import {mcpHandler,type Rpc} from '../src/video/editor/agent/mcp-protocol';
@@ -32,10 +33,19 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
+describe('skill v35',()=>{
+  test('is the active editor skill: v34 plus the pace section',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(35);
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,35));
+    const v34=promptTextVersion(AGENT_SKILL_PROMPT_ID,34);
+    expect(v34).not.toContain('set_pace');
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toContain('### Edit pace (set_pace)');
+    expect(promptText(AGENT_SKILL_PROMPT_ID).replace(PACE_SKILL_TEXT+'\n','')).toBe(v34);
+  });
+});
+
 describe('skill v34',()=>{
-  test('is the active editor skill, on top of v33, v32, v31 and v30, which stay registered',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(34);
-    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,34));
+  test('on top of v33, v32, v31 and v30, which stay registered',()=>{
     expect(promptTextVersion(AGENT_SKILL_PROMPT_ID,33)).toContain('else above the head, never over the eyes or mouth');
     expect(promptText(AGENT_SKILL_PROMPT_ID)).not.toContain('else above the head');
     expect(promptText(AGENT_SKILL_PROMPT_ID)).toContain('keeps captions at the\nbottom of the frame');

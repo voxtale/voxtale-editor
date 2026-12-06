@@ -16,7 +16,7 @@ import type {ClipMoments,ClipSync} from '../../moments';
 import {applyMulticam,type Multicam} from './multicam';
 import {applyStacks,type StackSpan} from '../../live/stack';
 import {
-  FADE_MAX,STYLE_PRESETS,buildCaptions,newEditDoc,outputTimes,packSequence,parseEditDoc,FPS_30,snap,snapDown,snapUp,transitionLength,
+  FADE_MAX,STYLE_PRESETS,PACE_BREATH,paceAt,paceIsDefault,projectPace,type Pace as EditPace,type ResolvedPace,buildCaptions,newEditDoc,outputTimes,packSequence,parseEditDoc,FPS_30,snap,snapDown,snapUp,transitionLength,
   type ARollItem,type Fps,type Grade,type TransitionKind,type ZoomCurve,type ZoomItem,type BRollItem,type ClipIndex,type ClipRef,type EditDoc,type EditStyle,type GraphicItem,type PipCorner,type SourceWord,type TextItem,type WordFix,type MotionTrack,type Reframe,canvasFor,parseAspect,trackStale,
 } from '@voxtale/editdoc';
 
@@ -36,7 +36,9 @@ export interface Job {id:string;name:string;clips:JobClip[];style:EditStyle;targ
   /** Clips recorded together, by clip id: `clip` time = `with` time + offset. */
   sync?:ClipSync[];
   /** The creator's timed notes on the last version, moved onto its speech (./notes.ts). */
-  notes?:import('./notes').PlacedNote[]}
+  notes?:import('./notes').PlacedNote[];
+  /** How calm or tight the cut runs (set_pace); absent = the style's own pace, as always. */
+  pace?:EditPace}
 /**
  * `pace`: how tight this stretch runs (the pause limit inside it and the breath at its edges).
  * `hold`: seconds of the pause after its last word to keep, a beat for a line to land.
@@ -224,19 +226,24 @@ export function fitFor(c:JobClip,canvas:{width:number;height:number},crop?:{w:nu
  * the human edit of the S1 footage (90-days-reflection): it kept a median 0.30s after and 0.25s
  * before, the before side split between none and ~0.6s, so no case for moving air to the front.
  */
-const LEAD=0.08,TAIL=0.14;
-/** Breath before and after a run of words, by pace: fast runs sentences together, slow lets them sit. */
-const PADS:Record<Pace,[number,number]>={fast:[0.03,0.05],normal:[LEAD,TAIL],slow:[0.1,0.22]};
+const LEAD=PACE_BREATH.before,TAIL=PACE_BREATH.after;
+/**
+ * Breath before and after a run of words, by the segment's pace over the edit's pace `k` there
+ * (set_pace; normal = LEAD, TAIL): fast runs sentences together, slow lets them sit.
+ */
+const pads=(pace:Pace,k:ResolvedPace):[number,number]=>pace==='fast'?[0.03,0.05]:pace==='slow'?[Math.max(k.breathBefore,0.1),Math.max(k.breathAfter,0.22)]:[k.breathBefore,k.breathAfter];
 /**
  * Breath kept where code trims a pause inside one segment. Fast pads close a pause to 80 ms: fine
  * between sentences, staccato mid-phrase ("I think | in the future | the way we..."), so a fast
- * stretch keeps the normal breath inside and runs tight only at its own edges.
+ * stretch keeps the edit's breath inside and runs tight only at its own edges.
  */
-const INNER_PADS:Record<Pace,[number,number]>={...PADS,fast:[LEAD,TAIL]};
-/** A pause is cut out only when that saves this much: a jump cut and a level step for less is a stutter. */
-const MIN_TRIM=0.25;
-/** Pause limit inside a fast or slow stretch, against the style's. */
+const innerPads=(pace:Pace,k:ResolvedPace):[number,number]=>pace==='fast'?[k.breathBefore,k.breathAfter]:pads(pace,k);
+/** Pause limit inside a fast or slow stretch, against the edit's. */
 const FAST_PAUSE=0.3,SLOW_PAUSE=1;
+/** The edit's pace knobs at a word of a clip (set_pace sections), else the edit's own. */
+export const paceOf=(job:Job,clip:string,word:number):ResolvedPace=>paceAt(job.style.pace,job.pace,clip,word);
+/** The edit's own pace knobs, away from any section. */
+export const editPace=(job:Job):ResolvedPace=>projectPace(job.style.pace,job.pace);
 /** A held beat stops this far short of the next source word. */
 const HOLD_GUARD=0.04;
 /** Footage, graphics and text move this far at most to start on a beat. */
@@ -249,8 +256,9 @@ export const segmentKey=(id:string)=>{
   const m=/^a-(.+)-\d+-\d+-(\d+)(?:-c\d+)?$/.exec(id);
   return m?`${m[1]}#${m[2]}`:id;
 };
-export const pauseLimit=(job:Job,s:WordSegment)=>{
-  const m=job.style.pace.maxPauseSeconds;
+/** Pauses longer than this are cut from segment `s` where the edit's pace is `k` (default: the edit's own). */
+export const pauseLimit=(job:Job,s:WordSegment,k:ResolvedPace=editPace(job))=>{
+  const m=k.pauseOver;
   return s.pace==='fast'?Math.min(m,FAST_PAUSE):s.pace==='slow'?Math.max(m,SLOW_PAUSE):m;
 };
 
@@ -337,15 +345,19 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
     const i=wordIndex(c,s.from),j=wordIndex(c,s.to);
     if(j<i)throw new Error(`segment ${k+1}: word ${s.to} comes before ${s.from}`);
     // Pauses longer than this stretch's pace allows are cut out by code: each run of words between them is its own item.
-    const pace=s.pace??'normal',[innerLead,innerTail]=INNER_PADS[pace];
-    const maxPause=Math.max(pauseLimit(job,s),innerLead+innerTail+MIN_TRIM);
+    // The edit's pace (set_pace) where each word is: a section may change it inside the segment.
+    const pace=s.pace??'normal',at=(x:number)=>paceOf(job,c.ref.id,c.words[x]!.id);
     const runs:[number,number][]=[];
     let a=i;
-    for(let x=i+1;x<=j;x++)if(c.words[x]!.start-c.words[x-1]!.end>maxPause){runs.push([a,x-1]);a=x;}
+    for(let x=i+1;x<=j;x++) {
+      // The pause before word x, judged by the pace at x.
+      const k=at(x),[innerLead,innerTail]=innerPads(pace,k);
+      if(c.words[x]!.start-c.words[x-1]!.end>Math.max(pauseLimit(job,s,k),innerLead+innerTail+k.minTrim)){runs.push([a,x-1]);a=x;}
+    }
     runs.push([a,j]);
     return runs.map(([ri,rj],r)=>{
       // Pace pads at the segment's own edges; a trimmed pause inside it keeps a breath.
-      const lead=r?innerLead:PADS[pace][0],tail=r<runs.length-1?innerTail:PADS[pace][1];
+      const lead=(r?innerPads:pads)(pace,at(ri))[0],tail=(r<runs.length-1?innerPads:pads)(pace,at(rj))[1];
       const first=c.words[ri]!,last=c.words[rj]!,before=c.words[ri-1],after=c.words[rj+1];
       // Where the first word is heard to start and the last to end: the sound, when measured, else the transcript.
       const heardIn=o.edge?o.edge(c.ref.id,first.start,'in',before?before.end:0,first.end):first.start;
@@ -381,7 +393,7 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
     const lv=s.clean&&o.levels?.(c.ref.id);
     if(!lv)return [p];
     const cuts=findCuts([{source:c.ref.id,in:p.in,out:p.out}],{[c.ref.id]:c.words},{[c.ref.id]:lv},
-      {pause:s.clean!.pause??CLEAN_PAUSE,fillers:s.clean!.fillers??true});
+      {pause:s.clean!.pause??paceOf(job,c.ref.id,s.from).cleanPause,fillers:s.clean!.fillers??true});
     if(!cuts.length)return [p];
     const spans=keptSpans(p.in,p.out,cuts);
     return spans.map(([a,b],n)=>{
@@ -398,6 +410,7 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
   let doc=newEditDoc({id:job.id,name:job.name,clips:[...job.clips.map(c=>graded(c.ref)),...lib,...logoRef],fps:main.fps,style:job.style,
     canvas:o.frame?canvasFor({width:main.width??1920,height:main.height??1080},parseAspect(o.frame.aspect)):{width:main.width??1920,height:main.height??1080}});
   if(o.wordFixes?.length)doc={...doc,wordFixes:o.wordFixes};
+  if(job.pace)doc={...doc,pace:job.pace};
   const lay=(items:typeof raw):EditDoc=>{
     const d={...doc,tracks:{...doc.tracks,'a-roll':fitSplits(job,packSequence(items,doc.fps),doc.fps).map(fitFade)}};
     return {...d,markers:placeChapters(job,d,o.chapters??[])};
@@ -458,7 +471,12 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
     if(a===z.start&&b===z.end)return z;
     return {...z,start:a,end:b,...(z.easeIn>0?{easeIn:+Math.min(z.easeIn,b-a).toFixed(3)}:{})};
   };
-  doc={...doc,tracks:{...doc.tracks,zoom:[...planZoom(doc,zoomClips,o.eyesAt,stress?{stress,push:i=>!!hit(i)?.push}:{}).map(onLine).filter(z=>!covered(z)&&!onShot(z)).map(curved),...reframes.filter(z=>!onShot(z))].sort((a,b)=>a.start-b.start)}};
+  // The edit's pace sets how often code punches in, per piece (its first word's section).
+  const freqAt=job.pace&&((i:ARollItem)=>{
+    const w=i.evidence?.find(e=>e.kind==='word')?.ref,at=w?.lastIndexOf(':')??-1;
+    return (w&&at>0?paceOf(job,w.slice(0,at),Number(w.slice(at+1))):editPace(job)).zooms;
+  });
+  doc={...doc,tracks:{...doc.tracks,zoom:[...planZoom(doc,zoomClips,o.eyesAt,{...(stress?{stress,push:(i:ARollItem)=>!!hit(i)?.push}:{}),...(freqAt?{freqAt}:{})}).map(onLine).filter(z=>!covered(z)&&!onShot(z)).map(curved),...reframes.filter(z=>!onShot(z))].sort((a,b)=>a.start-b.start)}};
   // Audio as core's audio stage does it: the creator's music under the video, effects on what appears.
   const audio=planAudio(doc,musicCues(job,doc,o.music),o.sfx&&sfxHits(job,doc,o.sfx));
   doc={...doc,tracks:{...doc.tracks,music:audio.music,sfx:audio.sfx},mix:{...doc.mix,...audio.mix}};
@@ -764,7 +782,8 @@ export function checkCut(job:Job,doc:EditDoc,segments:Segment[],graphicCount=0,e
       len=last.end-words[0]!.start+Math.max(0,Math.min(s.hold??0,room));
     }
     // Numbered from 1, as joins are: join k sits between segments k and k+1.
-    if(len<job.style.pace.minShotSeconds/2)problems.push(`segment ${k+1} is only ${len.toFixed(2)}s`);
+    // The edit's pace there sets the shortest segment that reads (normal: half the style's shortest shot).
+    if(len<(isShot(s)?editPace(job):paceOf(job,s.clip,s.from)).minSegment)problems.push(`segment ${k+1} is only ${len.toFixed(2)}s`);
   });
   // Leftover retakes: the same 3 words said twice within 25 kept words, with a restart between.
   const toks=kept.map(w=>norm(w.text));
@@ -831,7 +850,7 @@ export function checkCut(job:Job,doc:EditDoc,segments:Segment[],graphicCount=0,e
     metrics:{
       seconds:+dur.toFixed(1),target:job.targetSeconds??'none',sourceSeconds:+source.toFixed(1),
       keptRatio:+(dur/Math.max(source,1e-6)).toFixed(2),segments:segments.length,shots:segments.length-spoken.length,pauseTrims:items.length-segments.length,cutsPerMinute:+((items.length-1)/(dur/60)).toFixed(1),
-      styleCutsPerMinute:job.style.pace.targetCutsPerMinute,wordsPerMinute:Math.round(kept.length/(dur/60)),
+      styleCutsPerMinute:editPace(job).cutsPerMinute,...(paceIsDefault(job.pace)?{}:{pace:job.pace!.preset+(job.pace!.sections.length?` + ${job.pace!.sections.length} section(s)`:'')}),wordsPerMinute:Math.round(kept.length/(dur/60)),
       speechShare:+(speech/dur).toFixed(2),graphics:graphicCount,broll:doc.tracks['b-roll'].length,text:doc.tracks.text.length,
       music:doc.tracks.music.length,sfx:doc.tracks.sfx.length,
       captionSeconds:+doc.tracks.captions.reduce((n,c)=>n+c.end-c.start,0).toFixed(1),

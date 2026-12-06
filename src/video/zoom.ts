@@ -4,7 +4,7 @@
 // instead names the few lines to stress, and only those punch in. Each zoom aims its
 // focus so the speaker's eyes land on screen where they were just before the
 // cut (an editor's eye-trace match), which makes the cut far less jarring.
-import type {ARollItem,EditDoc,IndexSegment,ZoomItem} from '@voxtale/editdoc';
+import type {ARollItem,EditDoc,IndexSegment,ZoomFrequency,ZoomItem} from '@voxtale/editdoc';
 import type {StoryClip} from './story-edit';
 
 export const PUNCH=1.12,HOOK_PUSH=1.08,BEAT_PUSH=1.05,LINE_PUSH=1.1;
@@ -51,12 +51,14 @@ const mean=(ps:Point[]):Point=>({x:ps.reduce((n,p)=>n+p.x,0)/ps.length,y:ps.redu
  */
 export function planZoom(doc:EditDoc,clips:StoryClip[],eyesAt?:EyesAt,o:{stress?:(item:ARollItem)=>string|undefined;
   /** A stressed item that pushes in slowly over the line instead of cutting in. */
-  push?:(item:ARollItem)=>boolean}={}):ZoomItem[] {
-  const freq=doc.styleRef.snapshot.pace.zoomFrequency;
+  push?:(item:ARollItem)=>boolean;
+  /** How often to zoom on this item (the edit's pace there); default the style's for all. */
+  freqAt?:(item:ARollItem)=>ZoomFrequency}={}):ZoomItem[] {
+  const style=doc.styleRef.snapshot.pace.zoomFrequency,freqOf=(i:ARollItem)=>o.freqAt?.(i)??style;
   const index=new Map(clips.filter(c=>c.index).map(c=>[c.ref.id,c.index!.segments]));
   const live=doc.tracks['a-roll'].filter(i=>i.status==='applied').sort((a,b)=>a.start-b.start);
   const planned:ZoomItem[]=[];
-  if(freq!=='none') {
+  if(o.freqAt||style!=='none') {
     // Pass 1: which items zoom, and how.
     type Move={kind:'punch'|'push';to:number;why?:string}|undefined;
     const moves:Move[]=[];
@@ -69,8 +71,9 @@ export function planZoom(doc:EditDoc,clips:StoryClip[],eyesAt?:EyesAt,o:{stress?
       beat=beatOf??beat;
       const jump=!!prev&&prev.clipId===item.clipId&&Math.abs(item.in-prev.out)>JUMP_GAP&&Math.abs(item.start-prev.end)<JUMP_GAP;
       let move:Move;
-      const why=o.stress?.(item);
-      if(k===0&&freq!=='low'&&len>=MIN_PUSH_SECONDS){move={kind:'push',to:HOOK_PUSH};punched=true;}
+      const why=o.stress?.(item),freq=freqOf(item);
+      if(freq==='none')punched=false;
+      else if(k===0&&freq!=='low'&&len>=MIN_PUSH_SECONDS){move={kind:'push',to:HOOK_PUSH};punched=true;}
       // Stressed lines replace the jump-cut rhythm: a punch on every other cut reads as a tic, not emphasis.
       else if(o.stress){move=why===undefined?undefined:o.push?.(item)&&len>=MIN_PUSH_SECONDS?{kind:'push',to:LINE_PUSH,why}:{kind:'punch',to:PUNCH,why};punched=move?.kind==='punch';}
       else if(jump){punched=!punched;move=punched?{kind:'punch',to:PUNCH}:undefined;}

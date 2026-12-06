@@ -29,7 +29,7 @@ const READ_PER_WORD=0.3;
 
 export interface ReviewCount {kind:'bare'|'pause'|'reuse'|'brief'|'samey'|'brand';start:number;end:number;seconds:number;what:string}
 
-type Word={start:number;end:number;text?:string};
+type Word={start:number;end:number;text?:string;id?:number};
 
 const squash=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]+/g,'');
 /** Brand names from logo file names ("whatsapp logo.png" -> "whatsapp"); not names that say nothing (ids, hashes, long phrases). */
@@ -44,8 +44,11 @@ const BRAND_BEFORE=1,BRAND_AFTER=6,BRAND_EVERY=20;
 
 const f1=(x:number)=>x.toFixed(1);
 
-/** `wordsOf` gives a clip's words in source seconds. */
-export function reviewCounts(doc:EditDoc,wordsOf:(clipId:string)=>Word[]):ReviewCount[] {
+/**
+ * `wordsOf` gives a clip's words in source seconds. `pauseAt`: the kept-pause line before a word (the edit's pace
+ * there, set_pace); default PAUSE_MAX everywhere.
+ */
+export function reviewCounts(doc:EditDoc,wordsOf:(clipId:string)=>Word[],pauseAt?:(clipId:string,word:Word)=>number):ReviewCount[] {
   const out:ReviewCount[]=[];
   const a=shown(doc.tracks['a-roll']);
   const end=Math.max(0,...a.map(i=>i.end));
@@ -57,16 +60,16 @@ export function reviewCounts(doc:EditDoc,wordsOf:(clipId:string)=>Word[]):Review
   for(const [s,e] of cover){if(s>t)bare(t,s);t=Math.max(t,e);}
   if(end>t)bare(t,end);
   // Pauses: silence between two heard words, in output time, not at the very start or end.
-  const heard:{start:number;end:number;text:string}[]=[];
+  const heard:{start:number;end:number;text:string;clip:string;word:Word}[]=[];
   for(const i of a) {
     const speed=(i.out-i.in)/Math.max(1e-6,i.end-i.start);
     for(const w of wordsOf(i.clipId))if(w.end>i.in&&w.start<i.out)
-      heard.push({start:i.start+(Math.max(w.start,i.in)-i.in)/speed,end:i.start+(Math.min(w.end,i.out)-i.in)/speed,text:w.text??''});
+      heard.push({start:i.start+(Math.max(w.start,i.in)-i.in)/speed,end:i.start+(Math.min(w.end,i.out)-i.in)/speed,text:w.text??'',clip:i.clipId,word:w});
   }
   heard.sort((x,y)=>x.start-y.start);
   for(let k=1;k<heard.length;k++) {
-    const gap=heard[k]!.start-heard[k-1]!.end;
-    if(gap>PAUSE_MAX)out.push({kind:'pause',start:heard[k-1]!.end,end:heard[k]!.start,seconds:gap,what:`pause ${f1(gap)}s kept mid-speech (over ${PAUSE_MAX}s)`});
+    const gap=heard[k]!.start-heard[k-1]!.end,max=pauseAt?.(heard[k]!.clip,heard[k]!.word)??PAUSE_MAX;
+    if(gap>max)out.push({kind:'pause',start:heard[k-1]!.end,end:heard[k]!.start,seconds:gap,what:`pause ${f1(gap)}s kept mid-speech (over ${max}s)`});
   }
   // Reuse: same clip seconds or same graphic again soon.
   const shows=[
@@ -124,8 +127,8 @@ export function reviewCounts(doc:EditDoc,wordsOf:(clipId:string)=>Word[]):Review
 }
 
 /** Lines for a tool result. */
-export function reviewText(rows:ReviewCount[]):string {
+export function reviewText(rows:ReviewCount[],pauseLine=`>${PAUSE_MAX}s`):string {
   const n=(k:ReviewCount['kind'])=>rows.filter(r=>r.kind===k).length;
-  return `review counts (information, not problems: bare >${BARE_MAX}s, pause >${PAUSE_MAX}s, reuse within ${REUSE_SPAN}s, brief <${BROLL_MIN}s, one look over a third of ${SAMEY_MIN}+ cards; longest planned shot ${BROLL_MAX}s): bare ${n('bare')}, pauses ${n('pause')}, reused ${n('reuse')}, brief ${n('brief')}, samey ${n('samey')}, brand without logo ${n('brand')}`
+  return `review counts (information, not problems: bare >${BARE_MAX}s, pause ${pauseLine}, reuse within ${REUSE_SPAN}s, brief <${BROLL_MIN}s, one look over a third of ${SAMEY_MIN}+ cards; longest planned shot ${BROLL_MAX}s): bare ${n('bare')}, pauses ${n('pause')}, reused ${n('reuse')}, brief ${n('brief')}, samey ${n('samey')}, brand without logo ${n('brand')}`
     +rows.map(r=>`\n- ${f1(r.start)}-${f1(r.end)}s ${r.what}`).join('');
 }

@@ -11,6 +11,7 @@ import {PIXEL_FONT_NOTE} from './setup-skill-text';
 import {LOGO_SKILL_TEXT,TEMPLATES_SKILL_TEXT} from './logo-templates-skill-text';
 import {STYLE_SKILL_TEXT} from '../styles/agent-text';
 import {TRACK_SKILL_TEXT} from './track-skill-text';
+import {PACE_SKILL_TEXT} from './pace-skill-text';
 import {OBJECT_MASK_SKILL} from './object-mask-skill';
 import {VERSIONS_TIMELINE_SKILL_TEXT} from './versions-timeline-skill-text';
 import {LEVELS_SKILL_TEXT,SFX_RECIPES_SKILL_TEXT} from './levels-sfx-skill-text';
@@ -1192,4 +1193,17 @@ from line to line. Chin and chest under captions are fine. \`bottom\`,
 \`top\` to dodge a panel: auto does that.`],
 ];
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34)});
+/** v35: the edit's pace (set_pace): presets, knobs, sections; default the style's own. */
+const MERGE_V35:[old:string,text:string][]=[
+  [`want a small gap, a new section wants a larger one.
+
+## The opening
+`,`want a small gap, a new section wants a larger one.
+
+${PACE_SKILL_TEXT}
+## The opening
+`],
+];
+const SKILL_V34=withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34);
+
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35)});

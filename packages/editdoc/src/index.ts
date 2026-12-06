@@ -2,6 +2,7 @@
 // VoxTale Desktop. Pure: no I/O, no prompts, no model calls.
 export * from "./time";
 export * from "./style";
+export * from "./pace";
 export * from "./schema";
 export * from "./grade";
 export * from "./sync";

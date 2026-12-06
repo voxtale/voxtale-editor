@@ -8,7 +8,7 @@ import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {StackSpan} from '../../live/stack';
 import {z} from 'zod/v4';
-import {BEAT_CONFIDENCE_MIN,CAPTION_POSITIONS,CAPTION_PRESETS,CAPTION_PRESET_IDS,PIP_CORNERS,TRANSITION_KINDS,ZOOM_CURVES,VARIANTS_MAX,MASK_OBJECTS_MAX,fixedWord,keepCreatorItems,keepText,withCaptionPreset,type CaptionPresetId,type EditDoc,type GraphicItem,type KeepReport,type WordFix} from '@voxtale/editdoc';
+import {BEAT_CONFIDENCE_MIN,CAPTION_POSITIONS,CAPTION_PRESETS,CAPTION_PRESET_IDS,PIP_CORNERS,TRANSITION_KINDS,ZOOM_CURVES,VARIANTS_MAX,MASK_OBJECTS_MAX,fixedWord,keepCreatorItems,keepText,paceIsDefault,paceText,withCaptionPreset,type CaptionPresetId,type EditDoc,type GraphicItem,type KeepReport,type WordFix} from '@voxtale/editdoc';
 import {footageText,rankFootage,rankText,screenActivity,screenSummary,shownMeanwhile} from './footage';
 import {deliveryOf,deliveryTable} from '../../delivery';
 import {groupLevels,levelGains,speechLevel} from '../../levels';
@@ -20,7 +20,7 @@ import type {Point} from '../../zoom';
 import type {EyeFinder,Eyes} from './eyes';
 import {BUNDLED_FONTS,bundledFontList} from '../../fonts';
 import {kitCss,type Face} from './kit';
-import {afterClose,buildCut,checkCut,clipOf,cutSound,faceAt,packTranscript,type BrollPlacement,type CaptionSpan,type ChapterPlacement,type GraphicPlacement,type Job,type JobClip,type MusicPlacement,type Segment,type TextPlacement,type TextVariant,isShotItem,segmentKey,BROLL_MAX,BROLL_MIN,FACE_GAP,SHOW_MAX,TRANSITION_SECONDS,speaking,syncOf} from './cut';
+import {afterClose,buildCut,checkCut,clipOf,editPace,paceOf,cutSound,faceAt,packTranscript,type BrollPlacement,type CaptionSpan,type ChapterPlacement,type GraphicPlacement,type Job,type JobClip,type MusicPlacement,type Segment,type TextPlacement,type TextVariant,isShotItem,segmentKey,BROLL_MAX,BROLL_MIN,FACE_GAP,SHOW_MAX,TRANSITION_SECONDS,speaking,syncOf} from './cut';
 import type {FrameHost} from './frames';
 import {defineTool,type ToolDef,type ToolResult} from './port';
 import {ff} from './look';
@@ -41,6 +41,7 @@ import type {SfxPlacement} from './cut';
 import {mediaTools} from './media-tools';
 import {logoTools} from './logo-tools';
 import {trackTools} from './track-tools';
+import {paceTools} from './pace-tools';
 import type {LogoPlacement} from './logo';
 import type {Multicam} from './multicam';
 import {findWordsText,timelineText} from './timeline-text';
@@ -627,8 +628,11 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
     defineTool({name:'check_cut',description:'Deterministic checks on the current cut: length vs target, short segments, kept pauses, repeated phrases (leftover retakes), reused words, pace numbers.',
       input:{},run:async()=>{
         await loadVoices(ws);
-        const review=ws.doc?`\n${reviewText(reviewCounts(ws.doc,id=>clipOf(ws.job,id).words))}`:'';
-        return {text:report(ws)+review};
+        // Kept pauses are judged by the edit's pace at each word (set_pace); the default keeps the review's own line.
+        const paced=!paceIsDefault(ws.job.pace);
+        const review=ws.doc?`\n${reviewText(reviewCounts(ws.doc,id=>clipOf(ws.job,id).words,paced?(clip,w)=>w.id===undefined?editPace(ws.job).pauseWarn:paceOf(ws.job,clip,w.id).pauseWarn:undefined),
+          paced?'> the pace\'s line':undefined)}`:'';
+        return {text:report(ws)+(paced?`\n${paceText(ws.job.style.pace,ws.job.pace)}`:'')+review};
       }}),
 
     defineTool({name:'view_joins',description:'Frame before and after each join (up to 8 per call, from the given join index), one row per join. Use to catch jump cuts that look bad and mid-gesture cuts.',
@@ -854,6 +858,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
   tools.push(...mediaTools(ws,(w,f)=>change(w,f)));
   tools.push(...logoTools(ws,(w,f)=>change(w,f)));
   tools.push(...trackTools(ws,(w,f)=>change(w,f)));
+  tools.push(...paceTools(ws,(w,f)=>change(w,f)));
   tools.push(...objectTools(ws));
   tools.push(defineTool({name:'finish',description:'End the edit. Call once, after check_cut shows no problems you can fix. Say what you cut, why, and any problem you chose to leave.',
     input:{summary:z.string().min(20).max(2000),

@@ -9,14 +9,16 @@
 // logos; v8 a clip's auto-reframe path and a text or graphic's motion track;
 // v9 the a-roll "stack" layout (webcam over gameplay from one picture); v10 a
 // graphic's maskObjects (objects picked by point or box, added to or cut out
-// of the mask drawn back over it).
+// of the mask drawn back over it); v11 the edit's pace (pace.ts): a preset,
+// knobs and word-range sections.
 // Pure zod; no I/O. Times are seconds, frame-snapped by `validateEditDoc`.
 import { z } from "zod";
 import { fpsSchema } from "./time";
 import { cssColor, editStyleSchema, fontWeight } from "./style";
 import { gradeSchema } from "./grade";
+import { paceSchema } from "./pace";
 
-export const EDITDOC_VERSION = 10 as const;
+export const EDITDOC_VERSION = 11 as const;
 
 const id = z.string().regex(/^[A-Za-z0-9_.:~-]{1,120}$/); // "~" marks suggestion ids ("a1~r4")
 const time = z.number().finite().nonnegative();
@@ -606,6 +608,8 @@ export const editDocSchema = z.object({
   wordFixes: z.array(wordFixSchema).max(2000).default([]),
   /** Brand logo placements (v7). */
   logos: z.array(logoItemSchema).max(50).default([]),
+  /** How calm or tight the cut runs (v11); absent = the style's own pace. */
+  pace: paceSchema.optional(),
   editorExtras: z.unknown().optional(),   // desktop editor fields we do not model; kept as-is
 }).strict();
 export type EditDoc = z.infer<typeof editDocSchema>;
@@ -654,14 +658,14 @@ function liftZoom(item: Raw, keys: V2Key[]): Raw | undefined {
  * through for the schema to judge. v4 → v5 ... v9 → v10: new fields
  * are optional (groups, angles, avOffset, graphics behindSubject; v7 logos;
  * v8 a clip's reframe and an item's track; v9 stack layout; v10 graphics
- * maskObjects). A v8 written by the old object-mask branch (maskObjects, no
+ * maskObjects; v11 pace). A v8 written by the old object-mask branch (maskObjects, no
  * reframe) lifts the same way: both fields are optional.
  */
 export function upgradeEditDoc(input: unknown): unknown {
   const doc = input as Raw | null;
   if (!doc || typeof doc !== "object") return input;
   if (doc.version === 2) return upgradeEditDoc(upgradeV2(doc));
-  if (doc.version === 3 || doc.version === 4 || doc.version === 5 || doc.version === 6 || doc.version === 7 || doc.version === 8 || doc.version === 9) return { ...doc, version: EDITDOC_VERSION };
+  if (doc.version === 3 || doc.version === 4 || doc.version === 5 || doc.version === 6 || doc.version === 7 || doc.version === 8 || doc.version === 9 || doc.version === 10) return { ...doc, version: EDITDOC_VERSION };
   return input;
 }
 
