@@ -1,7 +1,7 @@
 // The local editor MCP without footage or a model: what it lists before a
 // project opens, its resources and prompt, and the stdio-free handler.
 import {describe,expect,test} from 'bun:test';
-import {mkdtemp} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -34,6 +34,19 @@ describe('local editor MCP',()=>{
     expect(r.result.content[0].text).toContain('no project open');
     const resume=await answer(req('tools/call',{name:'resume',arguments:{}})) as any;
     expect(resume.result.isError).toBe(true);
+  });
+
+  test('open over an edit with a cut refuses and points to resume or restart',async()=>{
+    const folder=await mkdtemp(join(tmpdir(),'edit-mcp-'));
+    await mkdir(join(folder,'.edit'),{recursive:true});
+    await writeFile(join(folder,'.edit','project.json'),'{}');
+    await writeFile(join(folder,'.edit','edit.json'),'{}');
+    const answer=mcpHandler(localEditorServer({folder,graphics:false},()=>()=>{}));
+    const r=await answer(req('tools/call',{name:'open',arguments:{files:[{path:'camera.mov',role:'talk',mic:'audio.m4a'}]}})) as any;
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0].text).toMatch(/An edit is already in .*resume.*restart:true/s);
+    // The edit there is untouched.
+    expect(await readFile(join(folder,'.edit','edit.json'),'utf8')).toBe('{}');
   });
 
   test('serves the EditDoc schema, the guide and the prompt',async()=>{

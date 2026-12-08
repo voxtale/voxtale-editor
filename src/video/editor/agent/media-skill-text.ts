@@ -33,3 +33,11 @@ colour line and set \`colorSpace\` if detection was wrong. DJI D-Log M and
 Osmo Pocket 4 D-Log have no formula: ask for DJI's .cube and pass it as
 \`inputLut\`.
 `;
+
+/** Skill v37 (./skill.ts): after the multicam section's opening line. Opening a pair is the open tool's job. */
+export const PAIRED_MIC_SKILL_TEXT=`A camera with no sound and a separate mic from the same take: open the
+camera as talk with \`mic\` set to the sound file. The pair is one talk clip
+(camera picture, mic sound and words), so cut, caption, zoom and
+\`set_av_offset\` it like any speaker. Do not open the mic as voiceover with
+the camera as b-roll: b-roll limits would break up the speaker.
+`;

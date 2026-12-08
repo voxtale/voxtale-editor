@@ -6,7 +6,7 @@ import {clipOf} from './cut';
 import type {AngleChoice} from './multicam';
 import {SET_ANGLES_DESCRIPTION,SET_AV_OFFSET_DESCRIPTION} from './media-skill-text';
 import {defineTool,type ToolDef} from './port';
-import type {Workspace} from './tools';
+import {writeState,type Workspace} from './tools';
 
 type Change=(ws:Workspace,f:()=>void)=>Promise<void>;
 
@@ -38,7 +38,9 @@ export function mediaTools(ws:Workspace,change:Change):ToolDef<any>[] {
     input:{clip:z.string(),offset:z.number().min(-2).max(2).optional(),measure:z.boolean().optional()},
     run:async({clip,offset,measure})=>{
       const c=clipOf(ws.job,clip);
-      if(c.ref.kind!=='video'||!c.ref.hasAudio)throw new Error(`${clip} needs both picture and sound`);
+      if(c.ref.kind!=='video'||!c.ref.hasAudio)throw new Error(c.ref.kind==='video'
+        ?`${clip} has no sound to move. A camera with a separate mic: open it as talk with mic set to the sound file, then set the offset on that talk clip`
+        :`${clip} has no picture to line the sound up with`);
       let v=offset,note='set by hand';
       if(measure) {
         const path=ws.media?.[c.ref.hash];
@@ -50,12 +52,15 @@ export function mediaTools(ws:Workspace,change:Change):ToolDef<any>[] {
       }
       if(v===undefined)throw new Error('give offset or measure:true');
       const set=Math.abs(v)<0.001?undefined:v;
-      await change(ws,()=>{
+      const apply=()=>{
         const all={...ws.clipSettings},now={...all[clip]};
         if(set===undefined)delete now.avOffset;else now.avOffset=set;
         if(Object.keys(now).length)all[clip]=now;else delete all[clip];
         ws.clipSettings=Object.keys(all).length?all:undefined;
-      });
+      };
+      // No cut yet: kept for the first one (set_cut builds with it).
+      if(!ws.segments.length){apply();await writeState(ws);}
+      else await change(ws,apply);
       return {text:set===undefined?`${clip}: sound back in place (${note})`:`${clip}: sound moved ${set>0?'later':'earlier'} by ${Math.abs(set).toFixed(3)}s (${note})`};
     }}));
   return tools;

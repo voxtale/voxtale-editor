@@ -4,7 +4,7 @@
 // version is the one before it plus a list of edits, so every number keeps
 // the text artifacts stamped with it.
 import {registerPrompt} from '../../../services/prompts';
-import {LOG_COLOUR_SKILL_TEXT,MULTICAM_SKILL_TEXT} from './media-skill-text';
+import {LOG_COLOUR_SKILL_TEXT,MULTICAM_SKILL_TEXT,PAIRED_MIC_SKILL_TEXT} from './media-skill-text';
 import {BEHIND_SUBJECT_SKILL_TEXT,BOARD_SKILL_TEXT,PAPERCRAFT_SKILL_TEXT,PIXEL_SKILL_TEXT,SCENES_SKILL_TEXT} from './scene-skill';
 import {NOTES_SKILL_TEXT} from './skill-notes';
 import {PIXEL_FONT_NOTE} from './setup-skill-text';
@@ -1212,6 +1212,15 @@ const MERGE_V36:[old:string,text:string][]=[
 ## Variants
 `],
 ];
+/** v37: a soundless camera plus its separate mic open as one talk clip (open's mic field). */
+const MERGE_V37:[old:string,text:string][]=[
+  [`## Several cameras or mics
+
+`,`## Several cameras or mics
+
+${PAIRED_MIC_SKILL_TEXT}
+`],
+];
 const SKILL_V34=withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34);
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36)});
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),37:withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37)});

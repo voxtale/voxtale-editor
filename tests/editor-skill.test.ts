@@ -6,6 +6,7 @@ import {clipRefSchema} from '@voxtale/editdoc';
 import {AGENT_SKILL_PROMPT_ID} from '../src/video/editor/agent/skill';
 import {PACE_SKILL_TEXT} from '../src/video/editor/agent/pace-skill-text';
 import {BOARD_SKILL_TEXT} from '../src/video/editor/agent/scene-skill';
+import {PAIRED_MIC_SKILL_TEXT} from '../src/video/editor/agent/media-skill-text';
 import {editorTools} from '../src/video/editor/agent/tools';
 import {newWorkspace} from '../src/video/editor/agent/session';
 import {mcpHandler,type Rpc} from '../src/video/editor/agent/mcp-protocol';
@@ -34,14 +35,23 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
+describe('skill v37',()=>{
+  test('is the active editor skill: v36 plus the camera and separate mic note',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(37);
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,37));
+    const v36=promptTextVersion(AGENT_SKILL_PROMPT_ID,36);
+    expect(v36).not.toContain(PAIRED_MIC_SKILL_TEXT);
+    expect(promptText(AGENT_SKILL_PROMPT_ID)).toContain(PAIRED_MIC_SKILL_TEXT);
+    expect(promptText(AGENT_SKILL_PROMPT_ID).replace(PAIRED_MIC_SKILL_TEXT+'\n','')).toBe(v36);
+  });
+});
+
 describe('skill v36',()=>{
-  test('is the active editor skill: v35 plus the drawn boards section',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(36);
-    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,36));
-    const v35=promptTextVersion(AGENT_SKILL_PROMPT_ID,35);
+  test('v35 plus the drawn boards section',()=>{
+    const v35=promptTextVersion(AGENT_SKILL_PROMPT_ID,35),v36=promptTextVersion(AGENT_SKILL_PROMPT_ID,36);
     expect(v35).not.toContain('## Drawn diagram boards');
-    expect(promptText(AGENT_SKILL_PROMPT_ID)).toContain('## Drawn diagram boards');
-    expect(promptText(AGENT_SKILL_PROMPT_ID).replace(BOARD_SKILL_TEXT+'\n\n','')).toBe(v35);
+    expect(v36).toContain('## Drawn diagram boards');
+    expect(v36.replace(BOARD_SKILL_TEXT+'\n\n','')).toBe(v35);
   });
 });
 

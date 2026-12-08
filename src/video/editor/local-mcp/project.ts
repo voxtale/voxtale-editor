@@ -7,7 +7,7 @@ import {ffmpegPath,ffprobePath} from '../../ffmpeg-path';
 // call can load, run one tool and keep, so nothing lives only in memory.
 import {createHash} from 'node:crypto';
 import {createReadStream,existsSync} from 'node:fs';
-import {mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,resolve} from 'node:path';
 import {clipRefSchema,groupFromStarts,handEdits,overlapSeconds,parseEditDoc,parseLoudness,FORMULAS,SYNC_CONFIDENCE_MIN,type ClipRef,type EditDoc,type EditStyle,type SyncGroup} from '@voxtale/editdoc';
 import {detectColor,makeProxy,makerLut,mediaInfo,needsProxy,proxyFits} from '../../footage-media';
@@ -22,7 +22,7 @@ import {attachLabels,savedMoments} from './label-tools';
 import {loudnessReport,renderEditDoc,type OutputShape} from '../../render-edit';
 import {nativePickObjects,nativeSubjectMask,nativeSubjectStill} from '../../../native/bridge';
 import {objectModel} from '../../../native/check';
-import {transcribe} from '../../transcript';
+import {transcribe,transcribeAudio} from '../../transcript';
 import type {Point} from '../../zoom';
 import type {Job,JobClip} from '../agent/cut';
 import type {StyleUse} from '../styles/use';
@@ -36,8 +36,11 @@ const FFPROBE=ffprobePath();
 
 export type Log=(line:string)=>void;
 export type Role='a-roll'|'b-roll'|'screen'|'music'|'sfx'|'mic'|'other';
-/** voice: sound only (a voiceover); synced: recorded with the speaker, from the same start. */
-export interface OpenFile {path:string;role:Role;voice:boolean;synced:boolean}
+/**
+ * voice: sound only (a voiceover); synced: recorded with the speaker, from the same start.
+ * mic: on a talk clip, a separate sound file recorded with it (a picture-only camera plus its mic): the pair opens as one talk clip.
+ */
+export interface OpenFile {path:string;role:Role;voice:boolean;synced:boolean;mic?:string}
 export type Format='vertical'|'horizontal';
 /** format: the picture for a voiceover-only edit; with a speaker on camera, their clip sets it. */
 export interface OpenOptions {files:OpenFile[];
@@ -53,7 +56,9 @@ export interface Project {job:Job;sources:Record<string,string>;voiceover:boolea
   /** Light 720p copies by clip hash: previews, filmstrips and look samples read these; the render reads `sources`. */
   proxies?:Record<string,string>;
   /** Clips recorded together, found by their sound at open, with each member's level per `step` seconds. */
-  multicam?:{groups:SyncGroup[];levels:Record<string,number[]>;step:number}}
+  multicam?:{groups:SyncGroup[];levels:Record<string,number[]>;step:number};
+  /** Talk clips made of a picture-only camera and a separate mic, by clip id: the two files they came from. */
+  paired?:Record<string,{camera:string;mic:string}>}
 /** What a project needs from this machine: a face finder for zoom, a renderer for graphics. */
 export interface Ports {faces?:FaceFinder;html?:HtmlRenderer;
   /** Shipped caption and title fonts: watch_cut draws text in them. */
@@ -65,6 +70,8 @@ export const projectAt=(folder:string,dir?:string):At=>{const f=resolve(folder);
 const projectFile=(a:At)=>join(a.dir,'project.json');
 const sessionFile=(a:At)=>join(a.dir,'session.json');
 export const hasProject=(a:At)=>existsSync(projectFile(a));
+/** A cut was made here (edit.json is written on the first cut). */
+export const hasEdit=(a:At)=>existsSync(join(a.dir,'edit.json'));
 
 async function sh(cmd:string,args:string[]):Promise<{out:string;err:string;code:number}> {
   const p=Bun.spawn([cmd,...args],{stdout:'pipe',stderr:'pipe',stdin:'ignore'});
@@ -123,17 +130,23 @@ export function avOffsetNote(id:string,m:{offset:number;confidence:number}|null,
   return `warning: ${id} sound is ${ms}ms ${m.offset>0?'ahead of':'behind'} the lips (match ${m.confidence.toFixed(1)}): check with a still and fix with set_av_offset ${id} measure:true`;
 }
 
-async function loadClip(a:At,id:string,path:string,role:Role,log:Log,o:{proxy?:boolean;avCheck?:boolean}={}):Promise<{clip:JobClip;hash:string;proxy?:string}> {
+async function loadClip(a:At,id:string,path:string,role:Role,log:Log,o:{proxy?:boolean;avCheck?:boolean;
+  /** A paired mic: transcribe this file (the sound the pair plays), kept by its own hash. */
+  mic?:string}={}):Promise<{clip:JobClip;hash:string;proxy?:string}> {
   const info=await probe(path),hash=await sha256(path);
   const kind=info.width?'video':'audio';
   let words:JobClip['words']=[];
   if(role==='a-roll') {
     if(info.audio) {
       // The engine line (local Parakeet or AssemblyAI) follows as progress, after the saved-transcript check.
-      log(`transcribing ${basename(path)}…`);
+      log(`transcribing ${basename(o.mic??path)}…`);
       try {
-        const t=await transcribe({source:path} as unknown as Edit,join(a.dir,'transcripts',`${hash.slice(0,12)}.json`),{progress:m=>log(`  ${m}`)});
-        words=t.words.map(w=>({id:w.id,text:w.text,start:w.start,end:w.end}));
+        const progress=(m:string)=>log(`  ${m}`);
+        const micHash=o.mic?await sha256(o.mic):undefined;
+        const t=o.mic?await transcribeAudio(o.mic,join(a.dir,'transcripts',`${micHash!.slice(0,12)}.json`),{name:o.mic,hash:micHash!,duration:info.duration},{progress})
+          :await transcribe({source:path} as unknown as Edit,join(a.dir,'transcripts',`${hash.slice(0,12)}.json`),{progress});
+        // A mic that runs past the camera: the pair ends with the picture.
+        words=t.words.filter(w=>!o.mic||w.start<info.duration).map(w=>({id:w.id,text:w.text,start:w.start,end:Math.min(w.end,info.duration)}));
       } catch(e) {if(!noSpeech(e))throw e;}
     }
     // A talk clip nobody speaks in is footage: open it as broll rather than fail the whole open.
@@ -184,6 +197,63 @@ async function voiceVideo(a:At,audio:string,format:Format):Promise<string> {
   return out;
 }
 
+/**
+ * A picture-only camera and its separate mic as one talk clip: the camera's
+ * picture (copied, not encoded) with the mic's sound, as long as the picture.
+ * Kept in .edit/paired/, named by both files and their size and time, so
+ * opening again reuses it.
+ */
+async function pairVideo(a:At,camera:string,mic:string,seconds:number):Promise<string> {
+  const stamp=(f:string)=>{const s=Bun.file(f);return `${f}:${s.size}:${s.lastModified}`;};
+  const key=createHash('sha256').update(`${stamp(camera)}|${stamp(mic)}`).digest('hex').slice(0,10);
+  const out=join(a.dir,'paired',`${basename(camera).replace(/\.[^.]+$/,'')}+${basename(mic).replace(/\.[^.]+$/,'')}-${key}.mov`);
+  await mkdir(dirname(out),{recursive:true});
+  if(!existsSync(out)) {
+    const part=`${out}.part.mov`;
+    await ff(['-i',camera,'-i',mic,'-map','0:v:0','-map','1:a:0','-c:v','copy','-af','apad','-c:a','aac','-b:a','256k','-t',seconds.toFixed(3),'-map_metadata','0','-movflags','+faststart',part]);
+    await rename(part,out);
+  }
+  return out;
+}
+
+/** Two lengths close enough to be one take: within 3 s or 5%. */
+const sameTake=(x:number,y:number)=>Math.abs(x-y)<=Math.max(3,0.05*Math.max(x,y));
+
+/**
+ * Talk clips with a separate mic. A talk file with `mic` is paired by hand.
+ * One talk video with no sound and one sound-only mic or voiceover file of
+ * about its length pair on their own (logged); any other mix is left as given.
+ */
+export async function pairFiles(files:OpenFile[],log:Log,look:(path:string)=>Promise<{duration:number;width?:number;audio:boolean}>=probe):Promise<OpenFile[]> {
+  const out:OpenFile[]=[];
+  const micPaths=new Set<string>();
+  for(const f of files) {
+    if(!f.mic)continue;
+    if(f.role!=='a-roll'||f.voice)throw new Error(`${basename(f.path)}: mic pairs only with a talk clip`);
+    if(!existsSync(f.mic))throw new Error(`no such file: ${f.mic}`);
+    const [cam,mic]=await Promise.all([look(f.path),look(f.mic)]);
+    if(!cam.width)throw new Error(`${basename(f.path)} has no picture: open it as voiceover, or give the camera file with mic`);
+    if(!mic.audio)throw new Error(`${basename(f.mic)} has no sound track`);
+    if(cam.audio)log(`${basename(f.path)} has its own sound: the edit plays ${basename(f.mic)} instead`);
+    if(!sameTake(cam.duration,mic.duration))log(`warning: ${basename(f.path)} is ${cam.duration.toFixed(1)}s and ${basename(f.mic)} ${mic.duration.toFixed(1)}s: check they are one take`);
+    micPaths.add(f.mic);
+  }
+  // The mic named on a talk clip and also listed on its own opens once, inside the pair.
+  for(const f of files)if(f.mic||!micPaths.has(f.path))out.push({...f});
+  const info=new Map<string,Awaited<ReturnType<typeof look>>>();
+  for(const f of out)if(!f.mic&&(f.role==='a-roll'||f.role==='mic'))info.set(f.path,await look(f.path));
+  const silent=out.filter(f=>f.role==='a-roll'&&!f.voice&&!f.mic&&info.get(f.path)?.width&&!info.get(f.path)!.audio);
+  const sound=out.filter(f=>(f.role==='mic'||f.voice)&&!info.get(f.path)?.width&&info.get(f.path)?.audio);
+  if(silent.length===1&&sound.length===1&&sameTake(info.get(silent[0]!.path)!.duration,info.get(sound[0]!.path)!.duration)) {
+    const cam=silent[0]!,mic=sound[0]!;
+    log(`${basename(cam.path)} has no sound and ${basename(mic.path)} is one take with it: paired as one talk clip (picture from the first, sound from the second)`);
+    cam.mic=mic.path;
+    return out.filter(f=>f!==mic);
+  }
+  for(const f of silent)log(`warning: ${basename(f.path)} has no sound track. A camera with a separate mic: open it as talk with mic set to the sound file`);
+  return out;
+}
+
 /** Overlap below this many seconds makes a sound match doubtful (a chance echo). */
 const SYNC_OVERLAP_MIN=10;
 
@@ -212,12 +282,14 @@ async function groupBySound(clips:JobClip[],sources:Record<string,string>,log:Lo
 
 /** Read the footage, transcribe speech and save a fresh project (an edit already there starts over). */
 export async function openProject(a:At,o:OpenOptions,log:Log):Promise<void> {
-  const files=o.files.map(f=>({...f,path:resolve(a.folder,f.path)}));
-  if(!files.some(f=>f.role!=='music'&&f.role!=='sfx'))throw new Error('need a talking-head clip, a voiceover file or footage');
-  for(const f of files)if(!existsSync(f.path))throw new Error(`no such file: ${f.path}`);
+  const given=o.files.map(f=>({...f,path:resolve(a.folder,f.path),...(f.mic?{mic:resolve(a.folder,f.mic)}:{})}));
+  if(!given.some(f=>f.role!=='music'&&f.role!=='sfx'))throw new Error('need a talking-head clip, a voiceover file or footage');
+  for(const f of given)if(!existsSync(f.path))throw new Error(`no such file: ${f.path}`);
+  const files=await pairFiles(given,log);
   await mkdir(a.dir,{recursive:true});
   await mkdir(join(a.dir,'proxies'),{recursive:true});
   const clips:JobClip[]=[],sources:Record<string,string>={},proxies:Record<string,string>={},synced:string[]=[];
+  const paired:NonNullable<Project['paired']>={};
   // Voiceover only: the picture takes the creator's format, else the first footage's shape.
   const shape=async():Promise<Format>=>{
     for(const f of files.filter(f=>f.role==='b-roll'||f.role==='screen')) {
@@ -230,14 +302,15 @@ export async function openProject(a:At,o:OpenOptions,log:Log):Promise<void> {
   let n=0;
   // Speaking clips first: the first one sets the canvas.
   for(const f of [...files.filter(f=>f.role==='a-roll'),...files.filter(f=>f.role!=='a-roll')]) {
-    const path=f.voice?await voiceVideo(a,f.path,format!):f.path;
-    const {clip,hash,proxy}=await loadClip(a,`c${++n}`,path,f.role,log,{proxy:o.proxies,avCheck:o.avCheck});
+    const path=f.voice?await voiceVideo(a,f.path,format!):f.mic?await pairVideo(a,f.path,f.mic,(await probe(f.path)).duration):f.path;
+    const {clip,hash,proxy}=await loadClip(a,`c${++n}`,path,f.role,log,{proxy:o.proxies,avCheck:o.avCheck,...(f.mic?{mic:f.mic}:{})});
     if(proxy)proxies[hash]=proxy;
-    if(f.voice)clip.ref={...clip.ref,name:basename(f.path)};
+    if(f.voice||f.mic)clip.ref={...clip.ref,name:basename(f.path)};
+    if(f.mic)paired[clip.ref.id]={camera:f.path,mic:f.mic};
     clips.push(clip);
     if(f.synced)synced.push(clip.ref.id);
     sources[hash]=path;
-    log(`${clip.ref.id} ${f.voice?'voiceover':clip.ref.role} ${clip.ref.name} ${clip.ref.duration.toFixed(1)}s${clip.ref.width?` ${clip.ref.width}x${clip.ref.height}`:''}${clip.words.length?` ${clip.words.length} words`:''}`);
+    log(`${clip.ref.id} ${f.voice?'voiceover':clip.ref.role} ${clip.ref.name}${f.mic?` + mic ${basename(f.mic)}`:''} ${clip.ref.duration.toFixed(1)}s${clip.ref.width?` ${clip.ref.width}x${clip.ref.height}`:''}${clip.words.length?` ${clip.words.length} words`:''}`);
   }
   const job=newJob({id:'edit',name:basename(a.folder),clips,style:o.styled?.style??styleFor(o.style),synced,
     ...(o.styled?{styleUse:o.styled.use,rules:o.styled.use.rules}:{}),
@@ -258,7 +331,7 @@ export async function openProject(a:At,o:OpenOptions,log:Log):Promise<void> {
     log(`footage not labelled by the server (vision: harness): ${l.labelled}/${l.total} clips have your labels from before. label_footage shows the rest to you; find_footage and screen_activity read what save_labels keeps. For a Gemini model to label at open, the creator sets OPENROUTER_API_KEY`);
   }
   await writeFile(projectFile(a),JSON.stringify({job,sources,voiceover:files.some(f=>f.voice),
-    ...(Object.keys(proxies).length?{proxies}:{}),...(multicam?{multicam}:{})} satisfies Project,null,1));
+    ...(Object.keys(proxies).length?{proxies}:{}),...(multicam?{multicam}:{}),...(Object.keys(paired).length?{paired}:{})} satisfies Project,null,1));
   await writeFile(join(a.dir,'state.json'),'{}');
   await writeFile(sessionFile(a),'{}');
   // Starting over: the last edit is not the creator's to keep.
@@ -396,7 +469,7 @@ export function clipLines(ws:Workspace):string {
 
 /** Each clip with the file it reads, so another editor can rebuild the edit. */
 export function clipFiles(p:Project) {
-  return p.job.clips.map(c=>({id:c.ref.id,role:c.ref.role,name:c.ref.name,path:p.sources[c.ref.hash]??null,hash:c.ref.hash,
+  return p.job.clips.map(c=>({id:c.ref.id,role:c.ref.role,name:c.ref.name,path:p.sources[c.ref.hash]??null,...(p.paired?.[c.ref.id]?{pairedFrom:p.paired[c.ref.id]}:{}),hash:c.ref.hash,
     duration:c.ref.duration,fps:c.ref.fps,...(c.ref.width?{width:c.ref.width,height:c.ref.height}:{}),hasAudio:c.ref.hasAudio}));
 }
 

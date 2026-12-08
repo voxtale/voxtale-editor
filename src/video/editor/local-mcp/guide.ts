@@ -20,8 +20,14 @@ the style; what they want in or out.
 1. \`open\` with every file and its role. Roles: talk, voiceover, broll,
    screen, screen_synced (a screen recorded together with the speaker),
    music, sfx. It transcribes speech (AssemblyAI, paid, when the server
-   has ASSEMBLYAI_API_KEY; else on this machine, free) and lists the clips, with any that share the speaker's clock. Opening again
-   starts over; \`resume\` continues an edit already in the folder.
+   has ASSEMBLYAI_API_KEY; else on this machine, free) and lists the clips, with any that share the speaker's clock. Over an edit
+   with a cut, \`open\` refuses: \`resume\` continues it; \`restart: true\`
+   starts over (the old edit stays a version).
+   A soundless camera and its separate mic from one take: one file,
+   \`{path: "camera.mov", role: "talk", mic: "audio.m4a"}\`. The pair is one
+   talk clip: camera picture, mic words; cut, caption, zoom and
+   \`set_av_offset\` it as usual. Never the mic as voiceover with the camera
+   as b-roll.
 ${labels?`
    It also labels each b-roll and screen clip with a vision model, as the
    cloud editor does: roughly 1-3 cents and under a minute per minute of

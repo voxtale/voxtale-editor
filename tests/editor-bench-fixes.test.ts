@@ -1,5 +1,6 @@
 // Fixes from AgenticVBench tasks we lost (bench2 summary, "Mechanics"):
-// timeline_view edges, wordless talk clips, render size/fps/fit, canvas shape.
+// timeline_view edges, wordless talk clips, render size/fps/fit, canvas shape;
+// and a picture-only camera opened with its separate mic.
 import {afterAll,beforeAll,describe,expect,it} from 'bun:test';
 import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -9,7 +10,8 @@ import {localFrames,stripTimes} from '@voxtale/frames';
 import {clipRefSchema} from '@voxtale/editdoc';
 import {buildCut,canvasClip,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import {transcriptSchema} from '../src/video/transcript-model';
-import {loadProject,noSpeech,openProject,projectAt} from '../src/video/editor/local-mcp/project';
+import {clipFiles,loadProject,noSpeech,openProject,pairFiles,probe,projectAt,type OpenFile} from '../src/video/editor/local-mcp/project';
+import {jobTools} from '../src/video/editor/agent/session';
 
 const hasFfmpeg=Bun.spawnSync(['ffmpeg','-version']).exitCode===0;
 let dir='';
@@ -87,4 +89,68 @@ describe('canvas shape from the clips in the cut (asm-8)',()=>{
     const talk={ref:ref('t',1080,1920,'a-roll'),words:[{id:0,text:'hi',start:0.5,end:1}]};
     expect(canvasClip({...job,clips:[...clips,talk]},[{clipId:'s1',in:0,out:3},{clipId:'t',in:0,out:1}]).id).toBe('t');
   });
+});
+
+describe('open: a picture-only camera with its separate mic',()=>{
+  const look=(m:Record<string,{duration:number;width?:number;audio:boolean}>)=>async(p:string)=>m[p.split('/').pop()!]!;
+  const file=(path:string,role:OpenFile['role'],o:Partial<OpenFile>={}):OpenFile=>({path,role,voice:false,synced:false,...o});
+  it('pairs one soundless talk video with one sound file of the same take, and logs it',async()=>{
+    const lines:string[]=[];
+    const out=await pairFiles([file('/f/camera.mov','a-roll'),file('/f/audio.m4a','mic',{synced:true}),file('/f/song.mp3','music')],l=>lines.push(l),
+      look({'camera.mov':{duration:76.8,width:1280,audio:false},'audio.m4a':{duration:76.7,audio:true},'song.mp3':{duration:200,audio:true}}));
+    expect(out.map(f=>[f.path,f.role,f.mic])).toEqual([['/f/camera.mov','a-roll','/f/audio.m4a'],['/f/song.mp3','music',undefined]]);
+    expect(lines.some(l=>/camera\.mov has no sound and audio\.m4a is one take with it: paired/.test(l))).toBe(true);
+  });
+  it('a voiceover file pairs too; lengths far apart or two sound files do not',async()=>{
+    const cam={duration:60,width:1920,audio:false};
+    const vo=await pairFiles([file('/f/camera.mov','a-roll'),file('/f/audio.m4a','a-roll',{voice:true})],()=>{},look({'camera.mov':cam,'audio.m4a':{duration:61,audio:true}}));
+    expect(vo.map(f=>f.mic)).toEqual(['/f/audio.m4a']);
+    const lines:string[]=[];
+    const far=await pairFiles([file('/f/camera.mov','a-roll'),file('/f/audio.m4a','mic')],l=>lines.push(l),look({'camera.mov':cam,'audio.m4a':{duration:300,audio:true}}));
+    expect(far.map(f=>f.mic)).toEqual([undefined,undefined]);
+    expect(lines.some(l=>/camera\.mov has no sound track.*mic set to the sound file/.test(l))).toBe(true);
+    const two=await pairFiles([file('/f/camera.mov','a-roll'),file('/f/a.m4a','mic'),file('/f/b.m4a','mic')],()=>{},
+      look({'camera.mov':cam,'a.m4a':{duration:60,audio:true},'b.m4a':{duration:60,audio:true}}));
+    expect(two.every(f=>!f.mic)).toBe(true);
+  });
+  it('mic by hand: only on a talk video; the mic listed again opens once',async()=>{
+    const m={'camera.mov':{duration:10,width:640,audio:false},'audio.m4a':{duration:10,audio:true}};
+    const self=import.meta.path;   // any file that exists
+    const named=await pairFiles([file('/f/camera.mov','a-roll',{mic:self}),file(self,'mic')],()=>{},
+      async p=>p===self?m['audio.m4a']:m['camera.mov']);
+    expect(named.map(f=>[f.path,f.mic])).toEqual([['/f/camera.mov',self]]);
+    await expect(pairFiles([file('/f/screen.mov','screen',{mic:self})],()=>{},async()=>m['camera.mov'])).rejects.toThrow(/only with a talk clip/);
+    await expect(pairFiles([file('/f/a.m4a','a-roll',{mic:self})],()=>{},async()=>m['audio.m4a'])).rejects.toThrow(/has no picture/);
+  });
+  it.skipIf(!hasFfmpeg)('opens as one talk clip: camera picture, mic sound and words; set_av_offset works before a cut',async()=>{
+    const folder=await mkdtemp(join(dir,'pair-'));
+    const cam=join(folder,'camera.mov'),mic=join(folder,'audio.m4a');
+    await ff(['-f','lavfi','-i','testsrc=size=320x180:rate=25:duration=3','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p',cam]);
+    await ff(['-f','lavfi','-i','sine=frequency=300:duration=2.9','-c:a','aac',mic]);
+    // The mic's transcript is saved ahead (kept by the mic's hash), so nothing reaches the network.
+    const hash=createHash('sha256').update(await readFile(mic)).digest('hex');
+    await mkdir(join(folder,'.edit','transcripts'),{recursive:true});
+    await writeFile(join(folder,'.edit','transcripts',`${hash.slice(0,12)}.json`),JSON.stringify({version:1,provider:'assemblyai',providerId:'t',source:mic,
+      sourceHash:hash,duration:2.9,model:'u',words:['hello','there','friend'].map((text,id)=>({id,text,start:id*0.8+0.2,end:id*0.8+0.7,confidence:1}))}));
+    const a=projectAt(folder),lines:string[]=[];
+    await openProject(a,{files:[file('camera.mov','a-roll',{mic:'audio.m4a'})],vision:null,avCheck:false,proxies:false},l=>lines.push(l));
+    const {p,ws}=await loadProject(a);
+    expect(p.job.clips).toHaveLength(1);
+    const c=p.job.clips[0]!;
+    expect([c.ref.name,c.ref.role,c.ref.kind,c.ref.hasAudio,c.ref.width]).toEqual(['camera.mov','a-roll','video',true,320]);
+    expect(c.words.map(w=>w.text)).toEqual(['hello','there','friend']);
+    expect(c.ref.duration).toBeCloseTo(3,1);
+    expect(p.paired).toEqual({c1:{camera:cam,mic}});
+    expect(clipFiles(p)[0]!.pairedFrom).toEqual({camera:cam,mic});
+    // The file the clip plays has the camera's picture and the mic's sound.
+    const played=await probe(p.sources[c.ref.hash]!);
+    expect([played.width,played.audio]).toEqual([320,true]);
+    expect(played.duration).toBeCloseTo(3,1);
+    expect(lines.some(l=>/c1 a-roll camera\.mov \+ mic audio\.m4a/.test(l))).toBe(true);
+    // No cut yet: the offset waits in state.json for the first one.
+    const tool=jobTools(ws).find(t=>t.name==='set_av_offset')!;
+    expect((await tool.run({clip:'c1',offset:0.12})).text).toMatch(/sound moved later by 0\.120s/);
+    expect(JSON.parse(await readFile(join(folder,'.edit','state.json'),'utf8')).clipSettings).toEqual({c1:{avOffset:0.12}});
+    expect((await loadProject(a)).ws.clipSettings).toEqual({c1:{avOffset:0.12}});
+  },60_000);
 });

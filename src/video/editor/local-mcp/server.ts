@@ -46,7 +46,7 @@ import {isPreset,useStyle} from '../styles/use';
 import {findPointer} from '../styles/pointer';
 import {drawingSample} from '../styles/drawing-sample';
 import {OPEN_MEDIA_NOTE} from '../agent/media-skill-text';
-import {clipFiles,clipLines,finalDoc,hasProject,keepProject,loadProject,openProject,projectAt,renderProject,sheetOf,
+import {clipFiles,clipLines,finalDoc,hasEdit,hasProject,keepProject,loadProject,openProject,projectAt,renderProject,sheetOf,
   type At,type OpenFile,type Ports,type Project,type Role} from './project';
 
 export interface LocalEditorOptions {
@@ -162,26 +162,32 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
       input:{section:z.string().max(400).optional().describe('section name(s) from the index, comma-separated; a "see X" name works too. Omit for the core')},
       run:async({section})=>section?guideSectionText(graphics,!!vision,section):{text:core()}},
 
-    {name:'open',description:'Start an edit from footage files: reads each file, '+OPEN_TRANSCRIBE_NOTE+', labels b-roll and screen clips with a vision model when the server has one (for find_footage; a few cents per minute of footage, kept for the next open; else label_footage hands them to you) and opens the project in <folder>/.edit/. Starts over if an edit is already there (use resume to continue it). Roles: talk (the speaker on camera), voiceover (sound only; the picture is your footage), broll, screen, screen_synced (a screen recorded together with the speaker), music, sfx. The clips in the cut set the picture\'s shape: a speaker in it, else the shape with the most screen time. A talk clip with no spoken words opens as broll, with a warning. Lists the clips when done. '+OPEN_MEDIA_NOTE,
+    {name:'open',description:'Start an edit from footage files: reads each file, '+OPEN_TRANSCRIBE_NOTE+', labels b-roll and screen clips with a vision model when the server has one (for find_footage; a few cents per minute of footage, kept for the next open; else label_footage hands them to you) and opens the project in <folder>/.edit/. An edit already there with a cut: open refuses; resume continues it, restart:true starts over (the old edit stays as a version). Roles: talk (the speaker on camera; a camera with no sound and a separate mic recorded with it: talk with mic set to the sound file, and the pair is one talk clip), voiceover (sound only; the picture is your footage), broll, screen, screen_synced (a screen recorded together with the speaker), music, sfx. The clips in the cut set the picture\'s shape: a speaker in it, else the shape with the most screen time. A talk clip with no spoken words opens as broll, with a warning. Lists the clips when done. '+OPEN_MEDIA_NOTE,
       input:{folder:folderArg,
-        files:z.array(z.object({path:z.string().describe('absolute, or relative to folder'),role:z.enum(Object.keys(ROLES) as [string,...string[]])})).min(1),
+        files:z.array(z.object({path:z.string().describe('absolute, or relative to folder'),role:z.enum(Object.keys(ROLES) as [string,...string[]]),
+          mic:z.string().optional().describe('talk only: the sound file recorded with this camera (a camera with no sound, or worse sound); the pair opens as one talk clip, transcribed from the mic')})).min(1),
+        restart:z.boolean().optional().describe('an edit with a cut is already in the folder: start over from the footage anyway (it stays as a version)'),
         format:z.enum(['vertical','horizontal']).optional().describe('voiceover only: the picture\'s shape; default the first footage\'s'),
         style:z.string().max(80).optional().describe(`edit style: a preset (${STYLES.join(', ')}) or a style folder by name (styles lists them): its rules, measured pace and brand load into the brief`),
         usage:z.string().max(40).optional().describe('style folder only: which measured set (long, short...); default its only one'),
         target:z.number().positive().max(3600).optional().describe('target length, seconds'),
         note:z.string().max(2000).optional().describe('what the creator asked for'),
         proxies:z.boolean().optional().describe('make light 720p copies of heavy video (default true)')},
-      run:async({folder,files,format,style,usage,target,note,proxies},ctx)=>{
+      run:async({folder,files,format,style,usage,target,note,proxies,restart},ctx)=>{
         const a=projectAt(folderOf(folder)),lines:string[]=[];
+        // Opening again over a cut lost work that resume would have kept: start over only when asked.
+        if(hasEdit(a)&&!restart)return {text:`An edit is already in ${a.dir}. To continue it: resume (then new_version before a big change). To start over from the footage: open again with restart:true (the edit there stays as a version; versions, restore_version).`,isError:true};
         const log=(l:string)=>{lines.push(l);console.error(l);ctx.progress(lines.length,undefined,l.trim());};
-        const of=(files as {path:string;role:string}[]).map(f=>{const [role,voice,synced]=ROLES[f.role]!;return {path:f.path,role,voice,synced} satisfies OpenFile;});
+        const of=(files as {path:string;role:string;mic?:string}[]).map(f=>{const [role,voice,synced]=ROLES[f.role]!;
+          if(f.mic&&f.role!=='talk')throw new Error(`${f.path}: mic goes on a talk file (the camera), not on ${f.role}`);
+          return {path:f.path,role,voice,synced,...(f.mic?{mic:f.mic}:{})} satisfies OpenFile;});
         // No style given: the nearest voxtale-editor.json at or above the footage folder names the channel's style.
         const pointer=style?undefined:await findPointer(a.folder);
         if(pointer)log(`style ${pointer.style} from ${pointer.file}`);
         const named=style??pointer?.style;
         const styled=named&&!isPreset(named)?await useStyle(await root(),named,usage):undefined;
         // Opening again starts over: the edit there stays as a version.
-        if(hasProject(a)){const v=await newVersion(a.dir,'open started over');log(`the edit before this open is kept as v${v.same?v.frozen.at(-1)!.n:v.current-1} (versions, restore_version)`);}
+        if(hasEdit(a)){const v=await newVersion(a.dir,'open started over');log(`the edit before this open is kept as v${v.same?v.frozen.at(-1)!.n:v.current-1} (versions, restore_version)`);}
         await openProject(a,{files:of,...(format?{format}:{}),...(named&&!styled?{style:named}:{}),...(styled?{styled}:{}),...(target?{target}:{}),...(note?{instruction:note}:{}),proxies:proxies!==false,vision},log);
         await load(a);
         return {text:`${lines.join('\n')}\n\nOpen: ${a.folder}\nclips:\n${clipLines(open!.ws)}${await missing()}\n\n${brief(open!.ws)}`};

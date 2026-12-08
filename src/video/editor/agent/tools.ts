@@ -256,6 +256,11 @@ export async function save(ws:Workspace):Promise<void> {
   ws.lastKeep=kept.report;
   await writeFile(join(ws.dir,'edit.json'),JSON.stringify(ws.doc,null,1));
   await writeFile(join(ws.dir,AGENT_EDIT),JSON.stringify(ws.doc));
+  await writeState(ws);
+}
+
+/** What save() keeps of the agent's work, in state.json; with no cut yet, the clip settings that wait for one. */
+export async function writeState(ws:Workspace):Promise<void> {
   await writeFile(join(ws.dir,'state.json'),JSON.stringify({levels:ws.levels,segments:ws.segments,placements:ws.placements,captions:ws.captions,zooms:ws.zooms,broll:ws.broll,text:ws.text,chapters:ws.chapters,music:ws.music,wordFixes:ws.wordFixes,graphics:ws.graphics,finished:ws.finished,hand:ws.hand,
     sfx:ws.sfx,sfxPeaks:ws.sfxPeaks,grades:ws.grades,clipSettings:ws.clipSettings,angles:ws.angles,proposedRules:ws.proposedRules,logo:ws.logo??null,
     frame:ws.frame??null,reframes:ws.reframes??null,stacks:ws.stacks??null,motionTracks:ws.motionTracks??null},null,1));
