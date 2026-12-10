@@ -16,7 +16,7 @@ const knobsField=z.object({
   minTrim:z.number().min(0.05).max(2).optional().describe('a pause is cut only when that saves this many seconds'),
   minSegment:z.number().min(0).max(30).optional().describe('check_cut flags segments shorter than this, seconds'),
   pauseWarn:z.number().min(0.2).max(10).optional().describe('check_cut lists kept pauses longer than this, seconds'),
-  zooms:z.enum(ZOOM_FREQUENCIES).optional().describe('code punch-ins: none, low (jump cuts), medium (+ hook push), high (+ a push each beat)'),
+  zooms:z.enum(ZOOM_FREQUENCIES).optional().describe('how often zooms come: none, low (about one per 25 s), medium (one per 15 s, + hook push), high (one per 8 s, + a push each beat)'),
   cutsPerMinute:z.number().min(0).max(120).optional().describe('cuts a minute check_cut compares against'),
   cleanPause:z.number().min(0.05).max(1.5).optional().describe('pause clean-by-level keeps between phrases, seconds'),
 }).strict();

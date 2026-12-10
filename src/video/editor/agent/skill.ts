@@ -1239,6 +1239,65 @@ the cut and follows recuts (same look and place). Otherwise caption:`],
   [`effects against it. The render measures the delivered file.`,`effects against it. The render lands within 0.5 LU of the target and
 measures the delivered file; tell the creator if it reports a miss.`],
 ];
+/** v39: fewer, steadier zooms (one per 25 s at normal pace, one anchor per clip, no overshoot); core trimmed under its size limit. */
+const MERGE_V39:[old:string,text:string][]=[
+  [`they remembered one. How many is your call; do not zoom
+to hide a jump cut,`,`they remembered one. About one per 25 s of cut at normal pace (one per
+15 s tight, fewer calm): a 1-minute talking head gets two or three.
+\`set_zooms\` warns past that and leaves out a zoom under 8 s after the
+last. Do not zoom to hide a jump cut,`],
+  [`Code frames the face (and keeps the eyes where they were across a cut), and
+faster styles push in slowly on the hook.`,`Code frames every zoom on a clip the same way (one anchor on the face),
+holds it still for the line and cuts back to the same wide frame; a line
+across a cut is one zoom. Faster styles push in slowly on the hook.`],
+  [`When the speaker moves to a new idea, a change of framing marks it: go
+tight for the new idea if the last one played wide, or back wide if it was
+tight. That is the one place a zoom does not need a stressed line.
+`,``],
+  [`\`build\` grows into a reveal, \`settle\` overshoots a touch
+for a playful beat, \`hold\` stays put and then cuts.`,`\`build\` grows into a reveal, \`hold\` stays put and then cuts.
+A face zoom never overshoots: \`settle\` plays as \`snap\`.`],
+  [`   \`find_footage\` tells you what each clip shows, shot by shot (from the
+   clip index); use it to know where to look before \`timeline_view\`.
+   The index is a guess from 1-2 stills a shot. Look at footage with
+   \`survey_clips\` before you choose or place it (see Choosing footage).`,`   \`find_footage\` lists what each clip shows per shot (a guess from 1-2
+   stills); look with \`survey_clips\` before you choose or place footage
+   (see Choosing footage).`],
+  [`\`timeline_view\` only at decision points (which retake?
+   is that pause a beat or dead air?), not for every line of speech.`,`\`timeline_view\` only at decision points (which retake?
+   a beat or dead air?).`],
+  [`between. \`set_captions\` and \`set_zooms\`: the hook and the key lines only (see
+   Captions and Zoom).`,`between. \`set_captions\` and \`set_zooms\`: the hook and the key lines only,
+   zooms about one per 25 s (see Captions and Zoom).`],
+  [`second of the track. The voice leads: speech joins stay on the words. When
+   the beat is firm, code starts footage, graphics and text on it; when it is
+   weak, nothing snaps and \`set_music\` and \`check_cut\` say "weak beat, did
+   not snap". Do not move words to chase a beat.`,`second of the track. The voice leads: on a firm beat code starts footage,
+   graphics and text on it; on a weak one nothing snaps. Do not move words
+   to chase a beat.`],
+  [`Watch as a
+   viewer who has never seen the footage. Does the picture show what the line
+   is about? Does a graphic or the corner speaker cover the thing to look at?
+   Does a crop miss its subject? Does one picture sit while the talk moves on?
+   Is there a long stretch of only the speaker where footage exists?`,`Watch as a
+   first-time viewer: does the picture show what the line is about, does
+   anything cover the thing to look at, does a crop miss its subject, does
+   one picture sit while the talk moves on?`],
+  [`when that saves 0.4 s, fewer punch-ins), normal, or tight (pauses over
+  0.35 s go, less breath, more punch-ins).`,`when that saves 0.4 s, zooms one per 25 s), normal (one per 25 s), or
+  tight (pauses over 0.35 s go, less breath, zooms one per 15 s).`],
+  [`Change pace when the content changes, and say why in the note. A video at
+one tempo throughout is flat; so is one that changes every line. Contrast
+is the point:`,`Change pace when the content changes, and say why in the note. Contrast
+is the point:`],
+  [`   \`*word*\` marks a word the speaker stressed (louder, higher or longer
+   than the words round it, measured from the sound): where the speaker put
+   the weight, so a good place for a zoom, text or a cut-in.`,`   \`*word*\` marks a word the speaker stressed (measured from the sound):
+   a good place for text or a cut-in.`],
+  [`It also tells a flat line
+   from a lively one when you choose the hook or a line to zoom on.`,`It also tells a flat line
+   from a lively one.`],
+];
 const SKILL_V34=withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34);
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),37:withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),38:withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38)});
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),37:withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),38:withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),39:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),MERGE_V39)});

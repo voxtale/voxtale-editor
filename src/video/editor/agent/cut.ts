@@ -4,7 +4,7 @@
 // agent's own "done" be the judge).
 import {placeLogos,type LogoPlacement} from './logo';
 import {placeCaptions} from './caption-place';
-import {planZoom,reframeFor,type EyesAt} from '../../zoom';
+import {planZoom,reframeFor,settleZooms,zoomGap,type EyesAt} from '../../zoom';
 import type {StoryClip} from '../../story-edit';
 import {planAudio,type MusicCues,type SfxHit} from '../../audio';
 import {beatGrid,nearestBeat,weakBeds,type BeatGrid} from '../../beats';
@@ -465,7 +465,10 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
     const s=item&&stressed.find(x=>x.clip===item.clipId&&(x.curveIn||x.curveOut)&&item.in+(z.start-item.start)<x.end&&item.in+(z.end-item.start)>x.start);
     if(!s)return z;
     const room=(z.end-z.start)/3,give=(c:ZoomCurve|undefined,e:number)=>c&&c!=='hold'&&e<=0?Math.min(ZOOM_CURVE_SECONDS,room):e;
-    return {...z,...(s.curveIn?{curveIn:s.curveIn,easeIn:give(s.curveIn,z.easeIn)}:{}),...(s.curveOut?{curveOut:s.curveOut,easeOut:give(s.curveOut,z.easeOut)}:{})};
+    // A face zoom never overshoots: settle's wobble on a head reads as a shaky camera, so it lands as snap.
+    const calm=(c:ZoomCurve|undefined):ZoomCurve|undefined=>c==='settle'?'snap':c;
+    const ci=calm(s.curveIn),co=calm(s.curveOut);
+    return {...z,...(ci?{curveIn:ci,easeIn:give(ci,z.easeIn)}:{}),...(co?{curveOut:co,easeOut:give(co,z.easeOut)}:{})};
   };
   // A key-line zoom covers its line, not the whole piece around it: a 4 s line in a 12 s segment zooms for the line.
   const onLine=(z:ZoomItem):ZoomItem=>{
@@ -488,7 +491,10 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
     const w=i.evidence?.find(e=>e.kind==='word')?.ref,at=w?.lastIndexOf(':')??-1;
     return (w&&at>0?paceOf(job,w.slice(0,at),Number(w.slice(at+1))):editPace(job)).zooms;
   });
-  doc={...doc,tracks:{...doc.tracks,zoom:[...planZoom(doc,zoomClips,o.eyesAt,{...(stress?{stress,push:(i:ARollItem)=>!!hit(i)?.push}:{}),...(freqAt?{freqAt}:{})}).map(onLine).filter(z=>!covered(z)&&!onShot(z)).map(curved),...reframes.filter(z=>!onShot(z))].sort((a,b)=>a.start-b.start)}};
+  // One line, one zoom: pieces of a line merge, and a zoom too soon after the last is dropped (the pace's least wide gap).
+  const gapAt=(z:ZoomItem)=>{const i=doc.tracks['a-roll'].find(x=>x.start<=z.start+1e-6&&x.end>z.start);return zoomGap(i&&freqAt?freqAt(i):editPace(job).zooms);};
+  const zooms=settleZooms(planZoom(doc,zoomClips,o.eyesAt,{...(stress?{stress,push:(i:ARollItem)=>!!hit(i)?.push}:{}),...(freqAt?{freqAt}:{})}).map(onLine).filter(z=>!covered(z)&&!onShot(z)).map(curved),gapAt).zooms;
+  doc={...doc,tracks:{...doc.tracks,zoom:[...zooms,...reframes.filter(z=>!onShot(z))].sort((a,b)=>a.start-b.start)}};
   // Audio as core's audio stage does it: the creator's music under the video, effects on what appears.
   const audio=planAudio(doc,musicCues(job,doc,o.music),o.sfx&&sfxHits(job,doc,o.sfx));
   doc={...doc,tracks:{...doc.tracks,music:audio.music,sfx:audio.sfx},mix:{...doc.mix,...audio.mix}};

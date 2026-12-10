@@ -57,7 +57,7 @@ describe('creator items survive agent calls on other ranges',()=>{
     const text=await call('set_zooms',{spans:[{clip:'c1',from:45,to:50,why:'number'}]});
     const kept=ws.doc!.tracks.zoom.find(x=>x.id==='hand-zoom')!;
     expect(kept).toMatchObject({scale:1.3,owner:'creator',start:(mine as any).start,end:(mine as any).end});
-    expect(ws.doc!.tracks.zoom.some(x=>x.owner==='agent'&&x.start>=23)).toBe(true);
+    expect(ws.doc!.tracks.zoom.some(x=>x.owner==='agent'&&x.start>=20)).toBe(true);
     expect(text).toContain('kept the creator');
   });
   test('captions: hand-edited lines stay when the agent recaptions elsewhere',async()=>{
@@ -124,11 +124,14 @@ describe('locks, names, recuts',()=>{
   });
   test('an agent zoom that only grazes a creator zoom is cut short, not dropped',async()=>{
     const {ws,call}=await start();
-    await call('set_zooms',{spans:[{clip:'c1',from:20,to:26,why:'t'}]});
-    const z=ws.doc!.tracks.zoom.find(x=>/key line/.test(x.reason??''))!;
-    // The creator drags its end half a second into the next sentence (S4's hand edit).
-    const mine=claim(ws,'zoom',z.id,{id:'hand-z',end:z.end+0.5,scale:1.3}) as unknown as {end:number};
-    const text=await call('set_zooms',{spans:[{clip:'c1',from:20,to:26,why:'t'},{clip:'c1',from:30,to:36,why:'next'}]});
+    // Two lines far enough apart that both zoom at this pace.
+    const spans=[{clip:'c1',from:20,to:26,why:'t'},{clip:'c1',from:50,to:56,why:'next'}];
+    await call('set_zooms',{spans});
+    const z=ws.doc!.tracks.zoom.find(x=>/: t$/.test(x.reason??''))!;
+    const next0=ws.doc!.tracks.zoom.find(x=>/next/.test(x.reason??''))!;
+    // The creator drags its end half a second past the start of the next zoom.
+    const mine=claim(ws,'zoom',z.id,{id:'hand-z',end:next0.start+0.5,scale:1.3}) as unknown as {end:number};
+    const text=await call('set_zooms',{spans});
     const zooms=ws.doc!.tracks.zoom;
     expect(zooms.find(x=>x.id==='hand-z')).toMatchObject({scale:1.3,end:mine.end});
     const next=zooms.find(x=>x.owner==='agent'&&/next/.test(x.reason??''))!;
@@ -150,7 +153,7 @@ describe('locks, names, recuts',()=>{
   });
   test('remove_item by id takes a creator item off; agent items go through their own tool',async()=>{
     const {ws,call}=await start();
-    await call('set_zooms',{spans:[{clip:'c1',from:20,to:26,why:'t'},{clip:'c1',from:40,to:46,why:'t'}]});
+    await call('set_zooms',{spans:[{clip:'c1',from:20,to:26,why:'t'},{clip:'c1',from:50,to:56,why:'t'}]});
     const [a,b]=ws.doc!.tracks.zoom.filter(x=>/key line/.test(x.reason??''));
     claim(ws,'zoom',a!.id,{id:'hand-z'});
     await call('remove_item',{kind:'item',id:'hand-z'});

@@ -11,7 +11,7 @@ import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {StackSpan} from '../../live/stack';
 import {z} from 'zod/v4';
-import {BEAT_CONFIDENCE_MIN,CAPTION_POSITIONS,CAPTION_PRESETS,CAPTION_PRESET_IDS,PIP_CORNERS,TRANSITION_KINDS,ZOOM_CURVES,VARIANTS_MAX,MASK_OBJECTS_MAX,fixedWord,keepCreatorItems,keepText,paceIsDefault,paceText,withCaptionPreset,type CaptionPresetId,type EditDoc,type GraphicItem,type KeepReport,type WordFix} from '@voxtale/editdoc';
+import {BEAT_CONFIDENCE_MIN,CAPTION_POSITIONS,CAPTION_PRESETS,CAPTION_PRESET_IDS,PIP_CORNERS,TRANSITION_KINDS,ZOOM_CURVES,ZOOM_EVERY,ZOOM_MIN_GAP,VARIANTS_MAX,MASK_OBJECTS_MAX,fixedWord,keepCreatorItems,keepText,paceIsDefault,paceText,withCaptionPreset,type CaptionPresetId,type EditDoc,type GraphicItem,type KeepReport,type WordFix} from '@voxtale/editdoc';
 import {footageText,rankFootage,rankText,screenActivity,screenSummary,shownMeanwhile} from './footage';
 import {deliveryOf,deliveryTable} from '../../delivery';
 import {groupLevels,levelGains,speechLevel} from '../../levels';
@@ -599,12 +599,12 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         return {text:captionsText(ws)};
       }}),
 
-    defineTool({name:'set_zooms',description:`Replace the punch-ins. Only these lines zoom in on the speaker: the few that carry the video — the thesis, a number, a punchline, a turn in the argument. A zoom is stress; on every other line it is a tic. Code frames the face and holds the zoom for the line; none while a graphic is up. Jump cuts stay wide. Empty list = no zooms.`,
+    defineTool({name:'set_zooms',description:`Replace the punch-ins. Only these lines zoom in on the speaker: the few that carry the video — the thesis, a number, a punchline, a turn in the argument. A zoom is stress; on every other line it is a tic: about one per 25 s at normal pace (one per 15 s tight), and the reply warns past that. Code frames every zoom on a clip the same way (one anchor on the face), holds it steady for the line and cuts back to the same wide frame; none while a graphic is up. A zoom that starts too soon after the last (8 s of wide at normal pace) is left out. Jump cuts stay wide. Empty list = no zooms.`,
       input:{spans:z.array(z.object({
         clip:z.string(),from:z.number().int().describe('first word id (inclusive)'),to:z.number().int().describe('last word id (inclusive)'),
         why:z.string().max(120).describe('what the line stresses'),
         kind:z.enum(['punch','push']).optional().describe('punch (default): cuts in and holds, for a line that hits. push: moves in slowly over the line, for one that builds or turns quiet; needs a stretch of a few seconds'),
-        curveIn:z.enum(ZOOM_CURVES).optional().describe('shape of the move in: smooth (default) slow-fast-slow; linear even; snap fast then lands soft; build slow then fast; settle overshoots a touch and comes back; hold stays wide, then cuts. A punch given a curve moves in over a short ease instead of cutting'),
+        curveIn:z.enum(ZOOM_CURVES).optional().describe('shape of the move in: smooth (default) slow-fast-slow; linear even; snap fast then lands soft; build slow then fast; hold stays wide, then cuts (settle plays as snap: no overshoot on a face). A punch given a curve moves in over a short ease instead of cutting'),
         curveOut:z.enum(ZOOM_CURVES).optional().describe('shape of the move back out, same names; hold = stay in, then cut back'),
       })).max(200)},
       run:async({spans})=>{
@@ -614,8 +614,16 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
           if(!a||!b||b.id<a.id)throw new Error(`no words ${s.from}-${s.to} in ${s.clip}`);
         }
         await change(ws,()=>{ws.zooms=spans;});
-        const zs=ws.doc!.tracks.zoom.filter(z=>/ on a key line/.test(z.reason??''));
-        return {text:zs.length?`${zs.length} zoomed stretches:\n${zs.map(z=>`${z.start.toFixed(1)}-${z.end.toFixed(1)}s ${z.reason}`).join('\n')}`:spans.length?'no zooms in the cut (their lines were cut, or sit under a graphic)':'zooms cleared: no punch-ins'};
+        const zs=ws.doc!.tracks.zoom.filter(z=>z.owner==='agent'&&/ on a key line/.test(z.reason??''));
+        if(!zs.length)return {text:spans.length?'no zooms in the cut (their lines were cut, or sit under a graphic)':'zooms cleared: no punch-ins'};
+        // Push back on a cut that zooms too often: a punch-in is stress, and stress on every other line is a tic.
+        const freq=editPace(ws.job).zooms,every=ZOOM_EVERY[freq],gap=ZOOM_MIN_GAP[freq];
+        const len=ws.doc!.tracks['a-roll'].reduce((m,i)=>Math.max(m,i.end),0),budget=Math.max(1,Math.round(len/every));
+        const left=[...new Set(spans.map(s=>s.why))].filter(why=>why&&!zs.some(z=>z.reason?.endsWith(`: ${why}`)));
+        const lines=[`${zs.length} zoomed stretches:`,...zs.map(z=>`${z.start.toFixed(1)}-${z.end.toFixed(1)}s ${z.reason}`)];
+        if(left.length)lines.push(`left out (line cut, under a graphic, or less than ${gap}s of wide after the zoom before): ${left.join('; ')}`);
+        if(zs.length>budget)lines.push(`warning: ${zs.length} zooms in ${len.toFixed(0)}s is too many. At this pace (zooms ${freq}) aim for about one per ${every}s, so ${budget} here. Keep the lines that carry the video and drop the rest.`);
+        return {text:lines.join('\n')};
       }}),
 
     defineTool({name:'fix_word',description:'Put right a word the transcript got wrong (a name, a product, a misheard word), once: every caption from that clip shows the fix, through any recut. Cut and search still use word ids as before. The original text again removes the fix.',

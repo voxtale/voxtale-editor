@@ -448,26 +448,16 @@ describe('zoom stage',()=>{
     expect(()=>parseEditDoc(doc)).not.toThrow();
   });
 
-  test('a punch-in aims so the eyes land where they were before the cut',async()=>{
-    const {doc}=await planStoryEdit({id:'e1',name:'x',clips:faced(),planner:fakePlanner(plan()),output});
-    const live=doc.tracks['a-roll'];
-    const k=live.findIndex(i=>zoomOf(doc,i)?.easeIn===0);
-    const [prev,item]=[live[k-1]!,live[k]!];
-    // The speaker leaned right and down between takes.
-    const eyesAt=(clipId:string,t:number)=>clipId!=='c2'?undefined:t>=item.in-1e-6?{x:0.36,y:0.33}:{x:0.33,y:0.31};
-    const z=planZoom(doc,faced(),eyesAt).find(z=>z.start===item.start)!;
-    const screen=(e:number,f:number)=>f+z.scale*(e-f);
-    expect(zoomOf(doc,prev)).toBeUndefined();
-    expect(screen(0.36,z.x)).toBeCloseTo(0.33,3);
-    expect(screen(0.33,z.y)).toBeCloseTo(0.31,3);
-    // The next piece is wide with the eyes at (0.36, 0.33): the punch drifts there by its last frame.
-    expect(zoomOf(doc,live[k+1]!)).toBeUndefined();
-    expect(z.end).toBe(item.end);
-    expect(screen(0.36,z.panTo!.x)).toBeCloseTo(0.36,3);
-    expect(screen(0.33,z.panTo!.y)).toBeCloseTo(0.33,3);
-    // Too far to match inside the frame: the focus clamps rather than show an edge.
-    const far=planZoom(doc,faced(),(c,t)=>c!=='c2'?undefined:t>=item.in-1e-6?{x:0.9,y:0.5}:{x:0.1,y:0.5}).find(z=>z.start===item.start)!;
-    expect(far.x).toBe(1);
+  test('every zoom on a clip frames one anchor: the median eyes, never a per-cut aim or a pan',async()=>{
+    const {doc}=await planStoryEdit({id:'e1',name:'x',clips:faced(),style:STYLE_PRESETS['fast-paced'],planner:fakePlanner(plan()),output});
+    // The speaker leans about between takes, and one detection is way off.
+    let n=0;
+    const eyesAt=(clipId:string)=>clipId!=='c2'?undefined:(n++%5===4?{x:0.95,y:0.9}:{x:0.33+0.01*(n%3),y:0.31});
+    const zs=planZoom(doc,faced(),eyesAt);
+    expect(zs.length).toBeGreaterThan(0);
+    for(const z of zs){expect(z.panTo).toBeUndefined();expect({x:z.x,y:z.y}).toEqual({x:zs[0]!.x,y:zs[0]!.y});}
+    expect(zs[0]!.x).toBeLessThan(0.4);
+    expect(zs[0]!.y).toBeCloseTo(0.31,2);
   });
 
   test('calm style only punches jump cuts; none clears agent zooms; creator zooms stay',async()=>{

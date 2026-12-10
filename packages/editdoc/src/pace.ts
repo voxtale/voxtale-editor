@@ -10,6 +10,15 @@ export const PACE_PRESETS = ["calm", "normal", "tight"] as const;
 export type PacePreset = (typeof PACE_PRESETS)[number];
 export const ZOOM_FREQUENCIES = ["none", "low", "medium", "high"] as const;
 export type ZoomFrequency = (typeof ZOOM_FREQUENCIES)[number];
+/**
+ * Seconds a cut should run per punch-in, by zoom frequency: code's own
+ * zooms start at least this far apart, and set_zooms warns past one per
+ * this many seconds. A talking head reads a zoom every 20-30 s as stress;
+ * more reads as a tic. Our pick, from creator feedback on real cuts.
+ */
+export const ZOOM_EVERY: Record<ZoomFrequency, number> = { none: Infinity, low: 25, medium: 15, high: 8 };
+/** Least wide time, seconds, between the end of one agent zoom and the start of the next: closer is dropped. */
+export const ZOOM_MIN_GAP: Record<ZoomFrequency, number> = { none: Infinity, low: 8, medium: 6, high: 4 };
 
 export const paceKnobsSchema = z.object({
   /** Pauses longer than this, seconds, are cut out of a segment. */
@@ -24,7 +33,7 @@ export const paceKnobsSchema = z.object({
   minSegment: z.number().min(0).max(30).optional(),
   /** Kept pauses longer than this, seconds, are listed by the review. */
   pauseWarn: z.number().min(0.2).max(10).optional(),
-  /** Code's punch-ins: none, low (jump cuts only), medium (+ hook push), high (+ a push on each beat). */
+  /** How often zooms come: none, low (about one per 25 s), medium (one per 15 s, + hook push), high (one per 8 s, + a push on each beat). See ZOOM_EVERY. */
   zooms: z.enum(ZOOM_FREQUENCIES).optional(),
   /** Cuts a minute the checks compare against. */
   cutsPerMinute: z.number().min(0).max(120).optional(),

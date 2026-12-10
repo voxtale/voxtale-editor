@@ -278,7 +278,8 @@ describe('zoom curves',()=>{
     const d=buildCut(job,[{clip:'c1',from:0,to:5}],{zooms:[{clip:'c1',from:2,to:3,why:'stress',curveIn:'snap',curveOut:'settle'}]});
     const zs=d.tracks.zoom.filter(x=>x.curveIn||x.curveOut);
     expect(zs.length).toBe(1);
-    expect(zs[0]).toMatchObject({curveIn:'snap',curveOut:'settle'});
+    // settle's overshoot would wobble the face: it lands as snap.
+    expect(zs[0]).toMatchObject({curveIn:'snap',curveOut:'snap'});
     expect(zs[0]!.easeIn).toBeGreaterThan(0);
     expect(zs[0]!.easeOut).toBeGreaterThan(0);
   });

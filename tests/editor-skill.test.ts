@@ -35,11 +35,23 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
+describe('skill v39',()=>{
+  test('is the active editor skill: v38 plus the zoom budget, one anchor per clip and no settle overshoot',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(39);
+    const v38=promptTextVersion(AGENT_SKILL_PROMPT_ID,38),v39=promptText(AGENT_SKILL_PROMPT_ID);
+    expect(v39).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,39));
+    for(const s of ['About one per 25 s','one anchor on the face','plays as `snap`']) {
+      expect(v38).not.toContain(s);
+      expect(v39).toContain(s);
+    }
+    expect(v38).toContain('When the speaker moves to a new idea');
+    expect(v39).not.toContain('When the speaker moves to a new idea');
+  });
+});
+
 describe('skill v38',()=>{
-  test('is the active editor skill: v37 plus full captions, trim, the unsure A/V reply and the loudness landing',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(38);
-    const v37=promptTextVersion(AGENT_SKILL_PROMPT_ID,37),v38=promptText(AGENT_SKILL_PROMPT_ID);
-    expect(v38).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,38));
+  test('v37 plus full captions, trim, the unsure A/V reply and the loudness landing',()=>{
+    const v37=promptTextVersion(AGENT_SKILL_PROMPT_ID,37),v38=promptTextVersion(AGENT_SKILL_PROMPT_ID,38);
     for(const s of ['`all: true`','`trim`','`id:word`','strip of mouth frames','within 0.5 LU']) {
       expect(v37).not.toContain(s);
       expect(v38).toContain(s);

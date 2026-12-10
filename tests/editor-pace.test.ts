@@ -30,7 +30,9 @@ const pace=(p:Partial<Pace>)=>paceSchema.parse(p);
 
 // Recorded from the editor before pace existed (2f6a7e6): the default must cut exactly this.
 const GOLDEN_AROLL=[[0.9,3.3,0,2.4],[4.067,5.767,2.4,4.1],[7.1,8.5,4.1,5.5],[9.067,11.467,5.5,7.9],[12.2,13.9,7.9,9.6],[15.267,16.667,9.6,11],[17.2,22.133,11,15.933],[23.4,30.3,15.933,22.833],[31.533,33.033,22.833,24.333]];
-const GOLDEN_ZOOM=[[2.4,4.1,1.12],[5.5,7.9,1.12],[9.6,11,1.12],[15.933,22.833,1.12]];
+// Zooms changed on purpose since: code's punch-ins start at least ZOOM_EVERY apart (25 s at the default's low),
+// so of the four jump-cut punches recorded then ([2.4,4.1] [5.5,7.9] [9.6,11] [15.933,22.833]) only the first stays.
+const GOLDEN_ZOOM=[[2.4,4.1,1.12]];
 
 describe('default pace: the edit as before',()=>{
   test('no pace cuts exactly the recorded cut, and writes no pace',()=>{
