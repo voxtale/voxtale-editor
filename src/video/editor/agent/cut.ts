@@ -4,7 +4,7 @@
 // agent's own "done" be the judge).
 import {placeLogos,type LogoPlacement} from './logo';
 import {placeCaptions} from './caption-place';
-import {planZoom,reframeFor,settleZooms,zoomGap,type EyesAt} from '../../zoom';
+import {jumpCuts,planZoom,reframeFor,settleZooms,zoomGap,type EyesAt} from '../../zoom';
 import type {StoryClip} from '../../story-edit';
 import {planAudio,type MusicCues,type SfxHit} from '../../audio';
 import {beatGrid,nearestBeat,weakBeds,type BeatGrid} from '../../beats';
@@ -113,6 +113,8 @@ export interface CaptionSpan {clip:string;from:number;to:number;why?:string;
 const LINE_LEAD=0.15,LINE_TAIL=0.3;
 /** A key-line zoom this close to its piece's cut starts or ends on the cut instead. */
 const LINE_SNAP=0.6;
+/** A key-line zoom starts (or ends) on a jump cut inside one shot this far from its line: a framing change there hides the jump. Our pick. */
+const JUMP_SNAP=1.5;
 /** Shortest key-line zoom, seconds. */
 const LINE_MIN=0.8;
 /** Ease time a curve gives a zoom that would otherwise cut: long enough to read the shape. Our pick. */
@@ -470,6 +472,7 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
     const ci=calm(s.curveIn),co=calm(s.curveOut);
     return {...z,...(ci?{curveIn:ci,easeIn:give(ci,z.easeIn)}:{}),...(co?{curveOut:co,easeOut:give(co,z.easeOut)}:{})};
   };
+  const jumps=jumpCuts(doc,o.eyesAt),onJump=(t:number)=>jumps.some(j=>Math.abs(j-t)<1e-3);
   // A key-line zoom covers its line, not the whole piece around it: a 4 s line in a 12 s segment zooms for the line.
   const onLine=(z:ZoomItem):ZoomItem=>{
     const item=stress&&doc.tracks['a-roll'].find(i=>z.id===`zoom-${i.id}`);
@@ -480,8 +483,9 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
     let a=Math.max(z.start,snap(at(Math.min(...spans.map(x=>x.start))-LINE_LEAD),doc.fps));
     let b=Math.min(z.end,snap(at(Math.max(...spans.map(x=>x.end))+LINE_TAIL),doc.fps));
     // Within reach of a cut, start or end on it: a zoom that cuts in a beat after the join reads as a twitch.
-    if(a-z.start<LINE_SNAP)a=z.start;
-    if(z.end-b<LINE_SNAP)b=z.end;
+    // A jump cut reaches further: the change of framing on it hides the jump.
+    if(a-z.start<(onJump(z.start)?JUMP_SNAP:LINE_SNAP))a=z.start;
+    if(z.end-b<(onJump(z.end)?JUMP_SNAP:LINE_SNAP))b=z.end;
     if(b-a<LINE_MIN){b=Math.min(z.end,a+LINE_MIN);a=Math.max(z.start,b-LINE_MIN);}
     if(a===z.start&&b===z.end)return z;
     return {...z,start:a,end:b,...(z.easeIn>0?{easeIn:+Math.min(z.easeIn,b-a).toFixed(3)}:{})};

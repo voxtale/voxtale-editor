@@ -11,7 +11,7 @@ import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {StackSpan} from '../../live/stack';
 import {z} from 'zod/v4';
-import {BEAT_CONFIDENCE_MIN,CAPTION_POSITIONS,CAPTION_PRESETS,CAPTION_PRESET_IDS,PIP_CORNERS,TRANSITION_KINDS,ZOOM_CURVES,ZOOM_EVERY,ZOOM_MIN_GAP,VARIANTS_MAX,MASK_OBJECTS_MAX,fixedWord,keepCreatorItems,keepText,paceIsDefault,paceText,withCaptionPreset,type CaptionPresetId,type EditDoc,type GraphicItem,type KeepReport,type WordFix} from '@voxtale/editdoc';
+import {BEAT_CONFIDENCE_MIN,CAPTION_POSITIONS,CAPTION_PRESETS,CAPTION_PRESET_IDS,PIP_CORNERS,TRANSITION_KINDS,ZOOM_CURVES,ZOOM_EVERY,ZOOM_MIN_GAP,VARIANTS_MAX,MASK_OBJECTS_MAX,fixedWord,keepCreatorItems,keepText,paceIsDefault,paceText,withCaptionPreset,type CaptionPresetId,type EditDoc,type GraphicItem,type KeepReport,type WordFix,type ZoomItem} from '@voxtale/editdoc';
 import {footageText,rankFootage,rankText,screenActivity,screenSummary,shownMeanwhile} from './footage';
 import {deliveryOf,deliveryTable} from '../../delivery';
 import {groupLevels,levelGains,speechLevel} from '../../levels';
@@ -19,7 +19,7 @@ import {levelsOf,type Levels} from '../../sound-levels';
 import {CLEAN_FIELD} from './levels-sfx-skill-text';
 import {findRetakes,joinSound,quietTo,retakeText,saidTwice,speechIn,stressedWords,voiceOf,wordEdge,type Voice} from '../../voice';
 import {AUDIO_MAX_SECONDS,AUDIO_RATE,stripTimes} from '@voxtale/frames';
-import type {Point} from '../../zoom';
+import {jumpCuts,type Point} from '../../zoom';
 import type {EyeFinder,Eyes} from './eyes';
 import {BUNDLED_FONTS,bundledFontList} from '../../fonts';
 import {kitCss,type Face} from './kit';
@@ -30,7 +30,7 @@ import {ff} from './look';
 import {drawPreview,previewShots,previewTimes,PREVIEW_MAX,sheetCols,type Cutout} from './preview';
 import {objectTools,objectPromptSchema,type ObjectPicker} from './object-tools';
 import {MASK_OBJECTS_FIELD} from './object-mask-skill';
-import {changedMoments,CHANGED_MAX} from './changes';
+import {changedMoments,changedSpans,mergeSpans,withoutSpan,CHANGED_MAX} from './changes';
 import {legibilityWarnings,overlaySheet,textSheet} from './legible';
 import {faceWarnings} from './face-text';
 import {readWarning} from './reading';
@@ -99,6 +99,8 @@ export interface Workspace {
   /** Saves so far, and the save the agent last watched the cut at. */
   edits?:number;
   watchedAt?:number;
+  /** Output stretches changed since the last full watch and not watched since; undefined = not tracked (finish wants a full watch). */
+  unseen?:[number,number][];
   /** The doc as watch_cut last showed it; watch_cut changed:true looks only where the edit differs from it. */
   seenDoc?:EditDoc;
   /** The last render: its file and the save it was made at. A sheet of it is a watch of that cut. */
@@ -229,6 +231,13 @@ async function findEyes(ws:Workspace,doc:EditDoc):Promise<boolean> {
   return found;
 }
 
+/** The whole cut watched as it is now (a full watch_cut, a sheet of the current render, finish). */
+export function markWatched(ws:Workspace):void {ws.watchedAt=ws.edits;ws.unseen=[];}
+/** True when every change since the last full watch has been watched: all of it, or the stretches that changed. */
+export const isWatched=(ws:Workspace)=>ws.watchedAt===ws.edits||(ws.watchedAt!==undefined&&!!ws.unseen&&!ws.unseen.length);
+/** The unwatched stretches, for the agent. */
+const unwatchedText=(ws:Workspace)=>(ws.unseen??[]).map(([a,b])=>`${a.toFixed(1)}-${b.toFixed(1)}s`).join(', ');
+
 export async function save(ws:Workspace):Promise<void> {
   const build=()=>buildCut(ws.job,ws.segments,{graphics:ws.placements.filter(p=>ws.graphics[p.shows??p.id]).map(p=>({...p,placement:ws.graphics[p.shows??p.id]!.place,
     ...(p.variants?{variants:p.variants.filter(v=>ws.graphics[v.id]).map(v=>({id:v.id,placement:ws.graphics[v.id]!.place}))}:{})})),captions:ws.captions,...(ws.captionsAll?{captionsAll:true}:{}),zooms:ws.zooms,broll:ws.broll,text:ws.text,chapters:ws.chapters,...(ws.music?{music:ws.music}:{}),...(ws.wordFixes?.length?{wordFixes:ws.wordFixes}:{}),
@@ -254,6 +263,8 @@ export async function save(ws:Workspace):Promise<void> {
   const named=ws.named;
   const kept=keepCreatorItems(prev,built,{...(named?{named:(id:string)=>named.has(id)||[...named].some(n=>n.endsWith('-')&&id.startsWith(n))}:{}),
     ...(ws.drop?{drop:ws.drop}:{}),...(ws.hand?{hand:ws.hand}:{}),cutChanged:!prev||!!ws.cutChanged});
+  // What a viewer would see differently since the last full watch: finish accepts a watch of just these stretches.
+  if(prev&&ws.unseen)ws.unseen=mergeSpans([...ws.unseen,...changedSpans(prev,kept.doc)]);
   ws.doc=kept.doc;
   ws.lastKeep=kept.report;
   await writeFile(join(ws.dir,'edit.json'),JSON.stringify(ws.doc,null,1));
@@ -351,7 +362,7 @@ async function watchChanged(ws:Workspace,doc:EditDoc):Promise<ToolResult> {
   const drawn=await textSheet({ff,doc,times:moments.map(m=>m.t),dir,size,...(ws.fontsDir?{fontsDir:ws.fontsDir}:{})}).catch((e:Error)=>e);
   const sheet=drawn instanceof Error?bare:drawn.sheet,rows=drawn instanceof Error?[]:drawn.rows;
   // A full watch earlier plus this one covers every change.
-  if(seen&&ws.watchedAt!==undefined)ws.watchedAt=ws.edits;
+  if(seen&&ws.watchedAt!==undefined)markWatched(ws);
   ws.seenDoc=doc;
   const warn=[...legibilityWarnings(rows),...faceWarnings(doc,rows,(clip,at)=>{const c=ws.job.clips.find(x=>x.ref.id===clip);return c&&faceAt(c,at);})];
   const measured=rows.map(r=>`${r.t.toFixed(1)}s ${r.label}: ${r.m.text} on ${r.m.behind} = ${r.m.ratio.toFixed(1)}:1`);
@@ -599,7 +610,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         return {text:captionsText(ws)};
       }}),
 
-    defineTool({name:'set_zooms',description:`Replace the punch-ins. Only these lines zoom in on the speaker: the few that carry the video — the thesis, a number, a punchline, a turn in the argument. A zoom is stress; on every other line it is a tic: about one per 25 s at normal pace (one per 15 s tight), and the reply warns past that. Code frames every zoom on a clip the same way (one anchor on the face), holds it steady for the line and cuts back to the same wide frame; none while a graphic is up. A zoom that starts too soon after the last (8 s of wide at normal pace) is left out. Jump cuts stay wide. Empty list = no zooms.`,
+    defineTool({name:'set_zooms',description:`Replace the punch-ins. Only these lines zoom in on the speaker: the few that carry the video — the thesis, a number, a punchline, a turn in the argument. A zoom is stress; on every other line it is a tic: about one per 25 s at normal pace (one per 15 s tight), and the reply warns past that. Code frames every zoom on a clip the same way (one anchor on the face), holds it steady for the line and cuts back to the same wide frame; none while a graphic is up. A zoom that starts too soon after the last (8 s of wide at normal pace) is left out. A jump cut inside one shot (same clip, the speaker barely moved) is the best place for a zoom: pick a line that starts on one and the punch-in starts on the cut, so the jump reads as a cut to a closer framing; the next such cut goes back wide. These count toward the budget, but keep them over zooms that land mid-line. The reply names the jump cuts still wide. Empty list = no zooms.`,
       input:{spans:z.array(z.object({
         clip:z.string(),from:z.number().int().describe('first word id (inclusive)'),to:z.number().int().describe('last word id (inclusive)'),
         why:z.string().max(120).describe('what the line stresses'),
@@ -614,16 +625,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
           if(!a||!b||b.id<a.id)throw new Error(`no words ${s.from}-${s.to} in ${s.clip}`);
         }
         await change(ws,()=>{ws.zooms=spans;});
-        const zs=ws.doc!.tracks.zoom.filter(z=>z.owner==='agent'&&/ on a key line/.test(z.reason??''));
-        if(!zs.length)return {text:spans.length?'no zooms in the cut (their lines were cut, or sit under a graphic)':'zooms cleared: no punch-ins'};
-        // Push back on a cut that zooms too often: a punch-in is stress, and stress on every other line is a tic.
-        const freq=editPace(ws.job).zooms,every=ZOOM_EVERY[freq],gap=ZOOM_MIN_GAP[freq];
-        const len=ws.doc!.tracks['a-roll'].reduce((m,i)=>Math.max(m,i.end),0),budget=Math.max(1,Math.round(len/every));
-        const left=[...new Set(spans.map(s=>s.why))].filter(why=>why&&!zs.some(z=>z.reason?.endsWith(`: ${why}`)));
-        const lines=[`${zs.length} zoomed stretches:`,...zs.map(z=>`${z.start.toFixed(1)}-${z.end.toFixed(1)}s ${z.reason}`)];
-        if(left.length)lines.push(`left out (line cut, under a graphic, or less than ${gap}s of wide after the zoom before): ${left.join('; ')}`);
-        if(zs.length>budget)lines.push(`warning: ${zs.length} zooms in ${len.toFixed(0)}s is too many. At this pace (zooms ${freq}) aim for about one per ${every}s, so ${budget} here. Keep the lines that carry the video and drop the rest.`);
-        return {text:lines.join('\n')};
+        return {text:zoomsReply(ws,spans)};
       }}),
 
     defineTool({name:'fix_word',description:'Put right a word the transcript got wrong (a name, a product, a misheard word), once: every caption from that clip shows the fix, through any recut. Cut and search still use word ids as before. The original text again removes the fix.',
@@ -726,7 +728,9 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         const drawn=await overlaySheet({ff,doc,times,dir,cols:sheetCols(doc.canvas),...(ws.fontsDir?{fontsDir:ws.fontsDir}:{})}).catch((e:Error)=>e);
         const img=drawn instanceof Error?bare:drawn;
         if(drawn instanceof Error)for(const s of shots)s.notes=s.notes.map(n=>/^(text|caption) /.test(n)?`${n} (not drawn)`:n);
-        if(start<=0.01&&to>=total-0.01)ws.watchedAt=ws.edits;
+        if(start<=0.01&&to>=total-0.01)markWatched(ws);
+        // A part watched: the changed stretches inside it are seen.
+        else if(ws.unseen)ws.unseen=withoutSpan(ws.unseen,start<=0.01?-Infinity:start,to>=total-0.01?Infinity:to);
         // Text that was not drawn stays unseen: changed:true draws it next.
         ws.seenDoc=drawn instanceof Error?unseenText(doc,ws.seenDoc):doc;
         const heard=(t:number)=>{
@@ -932,19 +936,52 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         return {text:`No reply for note(s) ${answered.missing.join(', ')}. Pass notes: one line per note, by id, then finish again.`,isError:true};
       }
       // An editor watches the cut down before sending it. Asked once: frames may be out of reach.
-      if(ws.watchedAt!==ws.edits&&!ws.watchAsked) {
+      // The first finish wants the whole cut watched; after that, a watch of each stretch that changed is enough.
+      if(!isWatched(ws)&&!ws.watchAsked) {
         ws.watchAsked=true;
-        return {text:'Not watched since the last change. Call watch_cut over the whole video (or render, then sheet the render), fix what you see, then finish. If watch_cut fails, finish again.',isError:true};
+        const part=ws.watchedAt!==undefined&&ws.unseen?.length;
+        return {text:part?`Not watched since these changed: ${unwatchedText(ws)}. Call watch_cut over each (start, end), or with changed: true, or over the whole video; fix what you see, then finish. If watch_cut fails, finish again.`
+          :'Not watched yet. Call watch_cut over the whole video (or render, then sheet the render), fix what you see, then finish. If watch_cut fails, finish again.',isError:true};
       }
       const levelled=await matchLevels(ws);
       // Matching levels saves; that is not a change the agent has to watch again.
-      ws.watchedAt=ws.edits;
+      markWatched(ws);
       const c=checkCut(ws.job,ws.doc,ws.segments,ws.doc.tracks.graphics.length);
       ws.finished={summary,problems:c.problems,...(answered.replies.length?{noteReplies:answered.replies}:{})};
       await save(ws);
       return {text:`Finished. ${c.problems.length} open problem(s).${levelled?` Speech level matched on ${levelled} segment(s).`:''}\n${loudnessLines(ws,ws.doc!).join('\n')}\nStop now.`};
     }}));
   return tools.map(t=>withKeepNotes(ws,t));
+}
+
+/**
+ * set_zooms' reply: each zoom and where it starts (on a jump cut it hides,
+ * on another cut, or mid-line), what was left out, the jump cuts still wide,
+ * and a warning past the pace's budget that names the mid-line zooms to drop
+ * first. The pace is named as the creator sees it (calm, normal, tight).
+ */
+export function zoomsReply(ws:Workspace,spans:{why:string}[]):string {
+  const doc=ws.doc!,eyesAt=(clip:string,t:number)=>ws.eyeCache?.get(eyeKey(clip,t))??undefined;
+  const zs=doc.tracks.zoom.filter(z=>z.owner==='agent'&&/ on a key line/.test(z.reason??''));
+  if(!zs.length)return spans.length?'no zooms in the cut (their lines were cut, or sit under a graphic)':'zooms cleared: no punch-ins';
+  const jumps=jumpCuts(doc,eyesAt),near=(a:number,b:number)=>Math.abs(a-b)<1e-3;
+  const cuts=doc.tracks['a-roll'].map(i=>i.start);
+  const where=(z:ZoomItem)=>jumps.some(j=>near(j,z.start))?'jump':cuts.some(c=>near(c,z.start))?'cut':'mid';
+  const label={jump:'starts on a jump cut and hides it',cut:'starts on a cut',mid:'starts mid-line'} as const;
+  // Push back on a cut that zooms too often: a punch-in is stress, and stress on every other line is a tic.
+  const freq=editPace(ws.job).zooms,every=ZOOM_EVERY[freq],gap=ZOOM_MIN_GAP[freq];
+  const preset=ws.job.pace?.preset??'normal',knob=ws.job.pace?.knobs?.zooms!==undefined;
+  const len=doc.tracks['a-roll'].reduce((m,i)=>Math.max(m,i.end),0),budget=Math.max(1,Math.round(len/every));
+  const left=[...new Set(spans.map(s=>s.why))].filter(why=>why&&!zs.some(z=>z.reason?.endsWith(`: ${why}`)));
+  const lines=[`${zs.length} zoomed stretches:`,...zs.map(z=>`${z.start.toFixed(1)}-${z.end.toFixed(1)}s ${z.reason} (${label[where(z)]})`)];
+  if(left.length)lines.push(`left out (line cut, under a graphic, or less than ${gap}s of wide after the zoom before): ${left.join('; ')}`);
+  const wide=jumps.filter(j=>!zs.some(z=>z.start-1e-3<=j&&j<=z.end+1e-3));
+  if(wide.length)lines.push(`jump cuts inside one shot still wide: ${wide.slice(0,12).map(j=>`${j.toFixed(1)}s`).join(', ')}${wide.length>12?` and ${wide.length-12} more`:''}. A zoom on a line that starts there hides the jump.`);
+  if(zs.length>budget) {
+    const mid=zs.filter(z=>where(z)==='mid');
+    lines.push(`warning: ${zs.length} zooms in ${len.toFixed(0)}s is too many. At ${preset} pace${knob?` (zooms ${freq})`:''} aim for about one per ${every}s, so ${budget} here. Keep the lines that carry the video and the zooms that hide a jump cut; drop ${mid.length?`the mid-line ones first (${mid.map(z=>`${z.start.toFixed(1)}s`).join(', ')})`:'the rest'}.`);
+  }
+  return lines.join('\n');
 }
 
 /** Lines listed in a set_captions reply; full captions list the first ones and a count. */

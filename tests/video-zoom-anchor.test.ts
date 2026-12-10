@@ -10,7 +10,7 @@ import {WIDE,ZOOM_EVERY,ZOOM_MIN_GAP,clipRefSchema,presetKnobs,zoomAt,zoomKeysBe
 import {buildCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import type {FrameHost} from '../src/video/editor/agent/frames';
 import {jobTools,newWorkspace} from '../src/video/editor/agent/session';
-import {onCanvas,settleZooms} from '../src/video/zoom';
+import {isJumpCut,jumpCuts,onCanvas,settleZooms} from '../src/video/zoom';
 
 // 160 words, one every half second; ten to a sentence.
 const words=Array.from({length:160},(_,i)=>({id:i,text:i%10===9?`w${i}.`:`w${i}`,start:1+i*0.5,end:1.4+i*0.5}));
@@ -100,5 +100,51 @@ describe('set_zooms pushes back',()=>{
     expect(few).toContain('left out');
     expect(few).toContain(': b');
     expect(few).not.toContain('warning');
+  });
+});
+
+describe('zooms hide jump cuts',()=>{
+  // A trimmed word between every sentence: each join is a jump cut inside one shot.
+  const JUMPS=Array.from({length:16},(_,k)=>({clip:'c1',from:k*10,to:k*10+8}));
+  test('a jump cut is two pieces of one clip back to back with source skipped, the speaker barely moved',()=>{
+    const doc=buildCut(job(),JUMPS,{});
+    const [a,b]=doc.tracks['a-roll'];
+    expect(isJumpCut(a,b)).toBe(true);
+    expect(isJumpCut(a,b,()=>({x:0.4,y:0.35}))).toBe(true);
+    // The speaker moved across the frame: a different picture, not a jump.
+    expect(isJumpCut(a,b,(_c,t)=>t<a!.out?{x:0.3,y:0.35}:{x:0.6,y:0.35})).toBe(false);
+    expect(jumpCuts(doc)).toHaveLength(15);
+    expect(jumpCuts(buildCut(job(),SEGS,{}))).toHaveLength(0);
+  });
+  test('a key line that starts just after a jump cut starts its zoom on the cut',()=>{
+    // Words 22-26: about a second after the third piece starts.
+    const spans=[{clip:'c1',from:22,to:26,why:'thesis'}];
+    const jumped=buildCut(job(),JUMPS,{zooms:spans});
+    const z=keyLine(jumped.tracks.zoom)[0]!;
+    expect(jumpCuts(jumped).some(j=>Math.abs(j-z.start)<1e-3)).toBe(true);
+    // The same line with no jump cut before it zooms on the line, not a second early.
+    const clean=buildCut(job(),SEGS,{zooms:spans});
+    const y=keyLine(clean.tracks.zoom)[0]!,piece=clean.tracks['a-roll'].find(i=>i.start<=y.start&&y.start<i.end)!;
+    expect(y.start-piece.start).toBeGreaterThan(0.6);
+  });
+  test('set_zooms marks which zooms hide a jump cut, lists the ones still wide, and asks to drop mid-line zooms first',async()=>{
+    const dir=await mkdtemp(join(tmpdir(),'zoom-jump-'));
+    try {
+      const host:FrameHost={filmstrip:async()=>new Uint8Array(),frames:async()=>[],joins:async()=>new Uint8Array(),graphic:async()=>({ok:false,report:''})};
+      const ws=newWorkspace({dir,job:job(),frames:host,graphics:false});
+      const tools=jobTools(ws);
+      const call=async(name:string,args:unknown)=>(await tools.find(t=>t.name===name)!.run(args as never)).text;
+      await call('set_cut',{segments:JUMPS});
+      // Two lines on a jump cut, three landing mid-line: five zooms where the budget is about three.
+      const text=await call('set_zooms',{spans:[
+        {clip:'c1',from:2,to:5,why:'hook'},{clip:'c1',from:35,to:37,why:'mid one'},{clip:'c1',from:62,to:65,why:'thesis'},
+        {clip:'c1',from:95,to:97,why:'mid two'},{clip:'c1',from:125,to:127,why:'mid three'}]});
+      expect(text).toMatch(/thesis \(starts on a jump cut and hides it\)/);
+      expect(text).toMatch(/mid one \(starts mid-line\)/);
+      expect(text).toContain('jump cuts inside one shot still wide:');
+      expect(text).toMatch(/warning: 5 zooms in \d+s is too many\. At normal pace aim for about one per 25s/);
+      expect(text).toContain('drop the mid-line ones first');
+      expect(text).not.toContain('zooms low');
+    } finally {await rm(dir,{recursive:true,force:true});}
   });
 });

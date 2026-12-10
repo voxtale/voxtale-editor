@@ -1,7 +1,8 @@
-// Zoom stage (P4b), by code: a jump cut inside one clip can punch in so the
-// cut reads as intended, the hook gets a slow push-in, and fast styles push in
+// Zoom stage (P4b), by code: a jump cut inside one shot punches in (and the
+// next one goes back wide), so the jump reads as a cut between framings, the hook gets a slow push-in, and fast styles push in
 // at each new beat, all spaced by the pace (ZOOM_EVERY). The agent editor
-// instead names the few lines to stress, and only those punch in. Every zoom
+// instead names the few lines to stress, and only those punch in; a line
+// that starts on a jump cut starts its zoom on the cut, to hide it. Every zoom
 // on a clip frames the same point (the clip's anchor: where the face sits
 // across the clip), so the head never jumps between punch-ins and the way
 // back to wide lands on the exact base framing. No zoom pans or drifts.
@@ -19,6 +20,8 @@ const MIN_PUSH_SECONDS=2.5;
 const JUMP_GAP=0.05;
 /** Two zooms this close count as touching. */
 const TOUCH=1e-3;
+/** Eyes that move less than this (frame fraction) across a cut: the speaker barely moved, so the cut jumps. */
+const STILL=0.08;
 
 export interface Point {x:number;y:number}
 /** Where the speaker's eyes are at a source time, or undefined when unknown. */
@@ -69,6 +72,24 @@ export function clipAnchors(doc:EditDoc,clips:StoryClip[],eyesAt?:EyesAt):Map<st
     out.set(id,{x:r3(clamp(c.x)),y:r3(clamp(c.y))});
   }
   return out;
+}
+
+/**
+ * A jump cut inside one continuous shot: two pieces of one clip back to back
+ * on the timeline with source skipped between, and the speaker barely moved
+ * (when the eyes are known on both sides). A change of framing exactly here
+ * hides the jump: the cut reads as a cut between a wide and a close shot.
+ */
+export function isJumpCut(a:ARollItem|undefined,b:ARollItem|undefined,eyesAt?:EyesAt):boolean {
+  if(!a||!b||a.clipId!==b.clipId||Math.abs(b.start-a.end)>=JUMP_GAP||Math.abs(b.in-a.out)<=JUMP_GAP)return false;
+  const p=eyesAt?.(a.clipId,Math.max(a.in,a.out-0.05)),q=eyesAt?.(b.clipId,b.in);
+  return !p||!q||Math.hypot(p.x-q.x,p.y-q.y)<STILL;
+}
+
+/** Output times of the jump cuts inside one shot (isJumpCut) in the cut. */
+export function jumpCuts(doc:EditDoc,eyesAt?:EyesAt):number[] {
+  const live=doc.tracks['a-roll'].filter(i=>i.status==='applied').sort((a,b)=>a.start-b.start);
+  return live.flatMap((b,k)=>isJumpCut(live[k-1],b,eyesAt)?[r3(b.start)]:[]);
 }
 
 const isPush=(z:ZoomItem)=>/push/.test(z.reason??'');
@@ -127,7 +148,7 @@ export function planZoom(doc:EditDoc,clips:StoryClip[],eyesAt?:EyesAt,o:{stress?
       const beatOf=item.evidence?.find(e=>e.kind==='beat')?.ref;
       const newBeat=k>0&&beatOf!==undefined&&beatOf!==beat;
       beat=beatOf??beat;
-      const jump=!!prev&&prev.clipId===item.clipId&&Math.abs(item.in-prev.out)>JUMP_GAP&&joined(prev,item);
+      const jump=isJumpCut(prev,item,eyesAt);
       let move:Move;
       const why=o.stress?.(item),freq=freqOf(item);
       if(freq==='none')punched=false;

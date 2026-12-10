@@ -30,7 +30,7 @@ import {eyeFinder,type Eyes} from '../agent/eyes';
 import {localFrames,type FrameHost,type HtmlRenderer} from '../agent/frames';
 import {ff} from '../agent/look';
 import {jobTools,newJob,newWorkspace,styleFor,understandClips} from '../agent/session';
-import {AGENT_EDIT,matchLevels,save,type Workspace} from '../agent/tools';
+import {AGENT_EDIT,markWatched,matchLevels,save,type Workspace} from '../agent/tools';
 
 const FFPROBE=ffprobePath();
 
@@ -383,7 +383,7 @@ export async function labelFootage(a:At,job:Job,sources:Record<string,string>,vi
 }
 
 /** What the editor keeps in memory between calls that save() does not write: edit count, last watch, caption look, eyes found. */
-interface Session {edits?:number;watchedAt?:number;watchAsked?:boolean;captionLookKept?:boolean;eyes?:[string,Eyes|null][]}
+interface Session {edits?:number;watchedAt?:number;unseen?:[number,number][];watchAsked?:boolean;captionLookKept?:boolean;eyes?:[string,Eyes|null][]}
 
 const readJson=async<T>(f:string,empty:T):Promise<T>=>existsSync(f)?JSON.parse(await readFile(f,'utf8')):empty;
 
@@ -451,7 +451,7 @@ async function readHandEdits(a:At,ws:Workspace):Promise<void> {
 /** Keep what this call changed that save() does not write: the job's style (caption look) and the session. */
 export async function keepProject(a:At,p:Project,ws:Workspace):Promise<void> {
   await writeFile(projectFile(a),JSON.stringify({...p,job:ws.job},null,1));
-  const session:Session={...(ws.edits!==undefined?{edits:ws.edits}:{}),...(ws.watchedAt!==undefined?{watchedAt:ws.watchedAt}:{}),
+  const session:Session={...(ws.edits!==undefined?{edits:ws.edits}:{}),...(ws.watchedAt!==undefined?{watchedAt:ws.watchedAt}:{}),...(ws.unseen?{unseen:ws.unseen}:{}),
     ...(ws.watchAsked?{watchAsked:true}:{}),...(ws.captionLookKept?{captionLookKept:true}:{}),
     ...(ws.eyeCache?.size?{eyes:[...ws.eyeCache]}:{})};
   await writeFile(sessionFile(a),JSON.stringify(session));
@@ -509,9 +509,10 @@ export async function renderProject(a:At,p:Project,ws:Workspace,o:{out?:string;f
   if(!ws.doc)throw new Error('no cut yet: set_cut first');
   // Every kept segment at one speech level (finish does this too; measured once, kept in state.json).
   // Matching levels saves; a cut watched before it is still watched after.
-  const watched=ws.watchedAt===ws.edits;
+  const watched=ws.watchedAt===ws.edits,unseen=ws.unseen;
   await matchLevels(ws);
-  if(watched)ws.watchedAt=ws.edits;
+  if(watched)markWatched(ws);
+  else if(unseen)ws.unseen=unseen;
   await keepProject(a,p,ws);
   const file=resolve(a.folder,o.out??'final.mp4');
   await mkdir(dirname(file),{recursive:true});
@@ -536,7 +537,7 @@ export async function renderProject(a:At,p:Project,ws:Workspace,o:{out?:string;f
 export async function sheetOf(a:At,video?:string,ws?:Workspace):Promise<{text:string;image:string}> {
   const file=resolve(a.folder,video??'final.mp4');
   if(!existsSync(file))throw new Error(`no such video: ${file} (render first)`);
-  if(ws?.rendered&&ws.rendered.file===file&&ws.rendered.edits===(ws.edits??0))ws.watchedAt=ws.edits;
+  if(ws?.rendered&&ws.rendered.file===file&&ws.rendered.edits===(ws.edits??0))markWatched(ws);
   const info=await probe(file);
   const n=16,step=info.duration/n,img=join(a.dir,'views',`sheet-${Date.now()}.jpg`);
   await mkdir(dirname(img),{recursive:true});

@@ -70,3 +70,49 @@ export function changedMoments(before:EditDoc|undefined,after:EditDoc,max=CHANGE
   }
   return kept.sort((a,b)=>a.t-b.t);
 }
+
+const AROLL=['start','end','clipId','in','out'];
+/** Less than this left of a changed stretch is rounding, not something to watch. */
+const SLIVER=0.05;
+/** Two changed spans closer than this are one stretch to watch. */
+const JOIN=0.5;
+
+/** Spans as one sorted list with touching or near ones merged. */
+export function mergeSpans(spans:[number,number][]):[number,number][] {
+  const out:[number,number][]=[];
+  for(const [a,b] of [...spans].filter(([a,b])=>b>a).sort((x,y)=>x[0]-y[0])) {
+    const last=out.at(-1);
+    if(last&&a<=last[1]+JOIN)last[1]=Math.max(last[1],b);
+    else out.push([a,b]);
+  }
+  return out;
+}
+
+/** `spans` with [a,b] taken out. */
+export function withoutSpan(spans:[number,number][],a:number,b:number):[number,number][] {
+  return spans.flatMap(([s,e]):[number,number][]=>e<=a||s>=b?[[s,e]]:[...(s<a?[[s,a] as [number,number]]:[]),...(e>b?[[b,e] as [number,number]]:[])]).filter(([s,e])=>e-s>SLIVER);
+}
+
+/**
+ * The output stretches where `after` looks different from `before`: each
+ * picture or text item added, changed or gone (both where it was and where it
+ * is). A recut moves everything after it, so that whole tail counts; a new
+ * frame shape or caption look counts everywhere. Sound alone is not a
+ * picture change: music, effects and levels do not count. Pure.
+ */
+export function changedSpans(before:EditDoc,after:EditDoc):[number,number][] {
+  const end=Math.max(0,...after.tracks['a-roll'].map(i=>i.end),...after.tracks.voiceover.map(i=>i.end));
+  if(JSON.stringify(before.canvas)!==JSON.stringify(after.canvas)
+    ||JSON.stringify(before.styleRef.snapshot.brand.captionStyle)!==JSON.stringify(after.styleRef.snapshot.brand.captionStyle))return end>0?[[0,end]]:[];
+  const spans:[number,number][]=[];
+  const both=<T extends {start:number;end:number;status:string}>(a:T[],b:T[],fields:string[])=>{
+    for(const i of [...fresh(a,b,fields),...fresh(b,a,fields)])spans.push([i.start,Math.min(i.end,end)]);
+  };
+  both(before.tracks['a-roll'],after.tracks['a-roll'],AROLL);
+  both(before.tracks['b-roll'],after.tracks['b-roll'],BROLL);
+  both(before.tracks.zoom,after.tracks.zoom,ZOOM);
+  both(before.tracks.text,after.tracks.text,TEXT);
+  both(before.tracks.graphics,after.tracks.graphics,GRAPHIC);
+  both(before.tracks.captions,after.tracks.captions,CAPTION);
+  return mergeSpans(spans.map(([a,b])=>[r2(Math.max(0,a)),r2(Math.min(b,end))] as [number,number]).filter(([a,b])=>b>a));
+}

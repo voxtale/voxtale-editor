@@ -1298,6 +1298,22 @@ is the point:`],
    from a lively one when you choose the hook or a line to zoom on.`,`It also tells a flat line
    from a lively one.`],
 ];
+/** v40: zooms hide jump cuts inside one shot (start on the cut, alternate wide and close); finish takes a watch of just the changed stretches after the first full watch. */
+const MERGE_V40:[old:string,text:string][]=[
+  [`last. Do not zoom to hide a jump cut, to fill time, or on lines that only set something up.`,`last. A jump cut inside one shot (same clip, the speaker barely moved) is
+the best place for one: pick a line that starts on it and the punch-in
+starts on the cut, so the jump reads as a cut to a closer framing; the next
+such cut goes back wide. These count toward the budget, but keep them over
+zooms that land mid-line; the reply lists the jump cuts still wide. Do not
+zoom to fill time or on lines that only set something up.`],
+  [`Jump cuts stay wide; a clean cut
+at a pause reads fine without one.`,`A cut to another
+clip or angle reads fine without one.`],
+  [`At finish code matches the speech level of the segments, so a
+   quieter take is no reason to drop a better read. \`finish\` sends an unwatched cut back once.`,`\`finish\` wants one full watch; after it, a watch of each stretch you
+   changed (\`start\`/\`end\`, or \`changed: true\`) is enough. It sends an
+   unwatched cut back once. Code matches speech levels at finish.`],
+];
 const SKILL_V34=withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34);
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),37:withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),38:withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),39:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),MERGE_V39)});
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),37:withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),38:withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),39:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),MERGE_V39),40:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),MERGE_V39),MERGE_V40)});

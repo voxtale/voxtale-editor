@@ -35,11 +35,24 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
+describe('skill v40',()=>{
+  test('is the active editor skill: v39 plus zooms on jump cuts and finish after a watch of the changes',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(40);
+    const v39=promptTextVersion(AGENT_SKILL_PROMPT_ID,39),v40=promptText(AGENT_SKILL_PROMPT_ID);
+    expect(v40).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,40));
+    for(const s of ['the punch-in\nstarts on the cut','keep them over\nzooms that land mid-line','`finish` wants one full watch']) {
+      expect(v39).not.toContain(s);
+      expect(v40).toContain(s);
+    }
+    expect(v39).toContain('Do not zoom to hide a jump cut');
+    expect(v40).not.toContain('to hide a jump cut');
+    expect(v40).not.toContain('Jump cuts stay wide');
+  });
+});
+
 describe('skill v39',()=>{
-  test('is the active editor skill: v38 plus the zoom budget, one anchor per clip and no settle overshoot',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(39);
-    const v38=promptTextVersion(AGENT_SKILL_PROMPT_ID,38),v39=promptText(AGENT_SKILL_PROMPT_ID);
-    expect(v39).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,39));
+  test('v38 plus the zoom budget, one anchor per clip and no settle overshoot',()=>{
+    const v38=promptTextVersion(AGENT_SKILL_PROMPT_ID,38),v39=promptTextVersion(AGENT_SKILL_PROMPT_ID,39);
     for(const s of ['About one per 25 s','one anchor on the face','plays as `snap`']) {
       expect(v38).not.toContain(s);
       expect(v39).toContain(s);

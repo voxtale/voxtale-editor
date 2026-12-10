@@ -10,7 +10,7 @@ import {ffmpeg,localFrames} from '@voxtale/frames';
 
 import {buildCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import {drawPreview,previewShots,previewTimes,PREVIEW_MAX} from '../src/video/editor/agent/preview';
-import {editorTools,type Workspace} from '../src/video/editor/agent/tools';
+import {editorTools,isWatched,type Workspace} from '../src/video/editor/agent/tools';
 import {FFMPEG_FULL_DIRS} from '../src/video/ffmpeg-path';
 
 // Text is drawn with libass: Homebrew's ffmpeg-full, or an ffmpeg named in the env.
@@ -134,6 +134,39 @@ describe('watch_cut sheet (ffmpeg)',()=>{
     expect(seen.text).toContain('speaker');
     expect((await tool('finish').run({summary:'A summary long enough to pass.'})).isError).toBeFalsy();
     expect(ws.finished).toBeDefined();
+  },60_000);
+
+  test('after a full watch, finish takes a watch of just the stretch that changed',async()=>{
+    const ws:Workspace={dir:join(dir,'ws-part'),job,segments:[],placements:[],captions:[],zooms:[],broll:[],text:[],chapters:[],graphics:{},graphicsEnabled:false,
+      frames:localFrames({sources,dir:join(dir,'frames-part')})};
+    await Bun.write(join(ws.dir,'.keep'),'');
+    const tool=(name:string)=>editorTools(ws).find(t=>t.name===name)!;
+    await tool('set_cut').run({segments:segs});
+    await tool('watch_cut').run({});
+    expect(isWatched(ws)).toBe(true);
+    await tool('set_zooms').run({spans:[{clip:'c1',from:8,to:10,why:'the close'}]});
+    const z=ws.doc!.tracks.zoom.find(x=>x.owner==='agent')!;
+    expect(isWatched(ws)).toBe(false);
+    expect(ws.unseen).toEqual([[expect.closeTo(z.start,1),expect.closeTo(z.end,1)]]);
+    // A watch somewhere else leaves the change unseen; one over it clears it.
+    await tool('watch_cut').run({start:0,end:Math.max(0.5,z.start-0.5)});
+    expect(isWatched(ws)).toBe(false);
+    await tool('watch_cut').run({start:Math.max(0,z.start-0.2),end:z.end+0.2,frames:2});
+    expect(ws.unseen).toEqual([]);
+    expect((await tool('finish').run({summary:'A summary long enough to pass.'})).isError).toBeFalsy();
+  },60_000);
+
+  test('finish names the changed stretches it has not seen',async()=>{
+    const ws:Workspace={dir:join(dir,'ws-names'),job,segments:[],placements:[],captions:[],zooms:[],broll:[],text:[],chapters:[],graphics:{},graphicsEnabled:false,
+      frames:localFrames({sources,dir:join(dir,'frames-names')})};
+    await Bun.write(join(ws.dir,'.keep'),'');
+    const tool=(name:string)=>editorTools(ws).find(t=>t.name===name)!;
+    await tool('set_cut').run({segments:segs});
+    await tool('watch_cut').run({});
+    await tool('set_zooms').run({spans:[{clip:'c1',from:8,to:10,why:'the close'}]});
+    const r=await tool('finish').run({summary:'A summary long enough to pass.'});
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/Not watched since these changed: \d+\.\d-\d+\.\ds/);
   },60_000);
 
   const textWs=async(name:string)=>{
