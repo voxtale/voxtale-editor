@@ -150,6 +150,16 @@ describe('sound across a join',()=>{
     expect(note).toContain('run together');
     expect(note).toContain('trim {in: 0.04}');
   });
+  test('a trim already set: the suggested trim is the full value from the word edge',()=>{
+    // Cut 0.1s into the word with trim in:0.1 set; the gap sits back at the untrimmed edge, so the full trim is about 0.
+    const note=joinSound({voice:v,t:words[1]!.end+0.2,ends:true},{voice:v,t:words[5]!.start+0.1,trim:0.1})[0]!;
+    const m=/set trim \{in: (-?[\d.]+)\}/.exec(note);
+    expect(m).not.toBeNull();
+    expect(Math.abs(Number(m![1]))).toBeLessThan(0.03);
+    expect(note).toContain('replaces the trim in: 0.1 already set');
+    const sv=voice(4,t=>t>=1&&t<1.9?{db:TALK,f0:120}:{db:ROOM});
+    expect(joinSound({voice:sv,t:0.8,ends:true},{voice:sv,t:1.34,trim:0.04}).join('\n')).toContain('trim {in: 0.08}');
+  });
 });
 
 describe('segment trim (a cut inside a word)',()=>{

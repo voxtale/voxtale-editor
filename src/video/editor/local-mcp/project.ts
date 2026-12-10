@@ -11,7 +11,7 @@ import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,resolve} from 'node:path';
 import {clipRefSchema,groupFromStarts,handEdits,overlapSeconds,parseEditDoc,parseLoudness,FORMULAS,SYNC_CONFIDENCE_MIN,type ClipRef,type EditDoc,type EditStyle,type SyncGroup} from '@voxtale/editdoc';
 import {detectColor,makeProxy,makerLut,mediaInfo,needsProxy,proxyFits} from '../../footage-media';
-import {activityLevels,decodeMono,envelope,measureAvOffset,placeBySound,SYNC_RATE} from '../../sound-sync';
+import {activityLevels,AV_SURE,decodeMono,envelope,measureAvOffset,placeBySound,SYNC_RATE} from '../../sound-sync';
 import {syncFromGroups} from '../agent/multicam';
 
 import {beatsOfFile} from '../../beats';
@@ -127,7 +127,7 @@ export const avCheckOn=(o?:boolean,env=process.env.VOXTALE_EDITOR_AV_CHECK)=>o!=
 export function avOffsetNote(id:string,m:{offset:number;confidence:number}|null,fps:number):string|undefined {
   if(!m||Math.abs(m.offset)<Math.max(1/fps,0.02)-1e-6)return undefined;
   const ms=Math.round(Math.abs(m.offset)*1000);
-  return `warning: ${id} sound is ${ms}ms ${m.offset>0?'ahead of':'behind'} the lips (match ${m.confidence.toFixed(1)}): check with a still and fix with set_av_offset ${id} measure:true`;
+  return `warning: ${id} sound is ${ms}ms ${m.offset>0?'ahead of':'behind'} the lips (match ${m.confidence.toFixed(1)}, sure ≥ ${AV_SURE}): check with a still and fix with set_av_offset ${id} measure:true`;
 }
 
 async function loadClip(a:At,id:string,path:string,role:Role,log:Log,o:{proxy?:boolean;avCheck?:boolean;

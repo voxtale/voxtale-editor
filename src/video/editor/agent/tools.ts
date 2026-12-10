@@ -315,7 +315,10 @@ function joinSounds(ws:Workspace):string[] {
     const p=items[k-1]!,i=items[k]!;
     if(p.clipId===i.clipId&&Math.abs(i.in-p.out)<0.02)continue;
     const last=clipOf(ws.job,p.clipId).words.filter(w=>w.start<p.out).at(-1);
-    const notes=joinSound({voice:ws.voices?.get(p.clipId)??undefined,t:p.out,ends:!last||/[.?!]$/.test(last.text)},{voice:ws.voices?.get(i.clipId)??undefined,t:i.in});
+    // The trim already on each side's segment edge (none at a pause code cut inside one segment).
+    const kp=segmentKey(p.id),ki=segmentKey(i.id),seg=(key:string)=>ws.segments[Number(key.split('#')[1])] as {trim?:{in?:number;out?:number}}|undefined;
+    const tp=kp!==ki?seg(kp)?.trim?.out:undefined,ti=kp!==ki?seg(ki)?.trim?.in:undefined;
+    const notes=joinSound({voice:ws.voices?.get(p.clipId)??undefined,t:p.out,trim:tp,ends:!last||/[.?!]$/.test(last.text)},{voice:ws.voices?.get(i.clipId)??undefined,t:i.in,trim:ti});
     if(notes.length)out.push(`@${i.start.toFixed(1)}s: ${notes.join('; ')}`);
   }
   return out;
@@ -612,7 +615,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         }
         await change(ws,()=>{ws.zooms=spans;});
         const zs=ws.doc!.tracks.zoom.filter(z=>/ on a key line/.test(z.reason??''));
-        return {text:zs.length?`${zs.length} zoomed stretches:\n${zs.map(z=>`${z.start.toFixed(1)}-${z.end.toFixed(1)}s ${z.reason}`).join('\n')}`:'no zooms in the cut (lines cut, or under a graphic)'};
+        return {text:zs.length?`${zs.length} zoomed stretches:\n${zs.map(z=>`${z.start.toFixed(1)}-${z.end.toFixed(1)}s ${z.reason}`).join('\n')}`:spans.length?'no zooms in the cut (their lines were cut, or sit under a graphic)':'zooms cleared: no punch-ins'};
       }}),
 
     defineTool({name:'fix_word',description:'Put right a word the transcript got wrong (a name, a product, a misheard word), once: every caption from that clip shows the fix, through any recut. Cut and search still use word ids as before. The original text again removes the fix.',

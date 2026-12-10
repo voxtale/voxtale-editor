@@ -323,6 +323,8 @@ export function speechIn(v:Voice,a:number,b:number):number {
 export interface JoinSide {
   /** Voice track of the clip, when measured. */
   voice?:Voice;
+  /** The segment trim already set on this edge (seconds), so a suggested trim is the full value. */
+  trim?:number;
   /** Source second of the cut edge: the outgoing piece's out, the incoming piece's in. */
   t:number;
   /** Whether the outgoing piece ends its sentence there (outgoing side only). */
@@ -359,15 +361,17 @@ const GAP_REACH=0.15;
  * to do. No gap: the words run together (a stutter, fast speech), so the cut
  * already sits as well as words allow and a segment trim moves it inside the word.
  */
-export function gapNote(v:Voice,t:number,floor:number,side:'in'|'out'):string {
+export function gapNote(v:Voice,t:number,floor:number,side:'in'|'out',trimmed=0):string {
   const a=at(Math.max(0,t-GAP_REACH)),b=Math.min(v.db.length,at(t+GAP_REACH));
   let best=a;
   for(let k=a;k<b;k++)if(v.db[k]!<v.db[best]!||(v.db[k]===v.db[best]&&Math.abs(k*VOICE_STEP-t)<Math.abs(best*VOICE_STEP-t)))best=k;
   const quiet=Math.round((v.db[best]??-120)-floor),move=+(best*VOICE_STEP-t).toFixed(2);
   const word=side==='in'?'the first word':'the last word',field=side==='in'?'in':'out';
-  if(quiet<=GAP_DB&&Math.abs(move)>=VOICE_STEP)return `${word} is clipped; a gap in the sound (${quiet} dB over the room) sits ${Math.round(Math.abs(move)*1000)}ms ${move>0?'later':'earlier'}: set trim {${field}: ${move}} on this segment to cut there`;
+  // Suggested trims are the whole value to pass, counted from the untrimmed word edge, not a step from the trim already set.
+  const full=(d:number)=>+(trimmed+d).toFixed(2),set=trimmed?` (replaces the trim ${field}: ${trimmed} already set; counted from the word edge)`:'';
+  if(quiet<=GAP_DB&&Math.abs(move)>=VOICE_STEP)return `${word} is clipped; a gap in the sound (${quiet} dB over the room) sits ${Math.round(Math.abs(move)*1000)}ms ${move>0?'later':'earlier'}: set trim {${field}: ${full(move)}} on this segment to cut there${set}`;
   if(quiet<=GAP_DB)return `${word} is clipped, though a gap sits at the cut: listen in watch_cut before changing it`;
-  return `no gap in the sound within ${GAP_REACH*1000}ms either side (quietest ${quiet} dB over the room): the words run together (a stutter or fast speech), and the cut sits at the quietest point between them. Listen in watch_cut; to cut inside the word, set trim {${field}: ${side==='in'?'0.04':'-0.04'}} (seconds) on this segment, or cut a word ${side==='in'?'later':'earlier'}`;
+  return `no gap in the sound within ${GAP_REACH*1000}ms either side (quietest ${quiet} dB over the room): the words run together (a stutter or fast speech), and the cut sits at the quietest point between them. Listen in watch_cut; to cut inside the word, set trim {${field}: ${full(side==='in'?0.04:-0.04)}} (seconds) on this segment${set}, or cut a word ${side==='in'?'later':'earlier'}`;
 }
 
 /** What a viewer hears go wrong across one join; empty when it sounds clean. */
@@ -377,8 +381,8 @@ export function joinSound(out:JoinSide,inc:JoinSide):string[] {
   const fa=floorAt(a,out.t),fb=floorAt(b,inc.t);
   const edge=(v:Voice,t0:number,t1:number)=>{const s=span(v,Math.max(0,t0),t1).db;return s.length?Math.max(...s):-120;};
   const tail=edge(a,out.t-0.04,out.t),head=edge(b,inc.t,inc.t+0.04);
-  if(tail>fa+CLIP_DB)notes.push(`cuts off sound at the end of the outgoing piece (${Math.round(tail-fa)} dB over the room): ${gapNote(a,out.t,fa,'out')}`);
-  if(head>fb+CLIP_DB)notes.push(`starts inside sound (${Math.round(head-fb)} dB over the room): ${gapNote(b,inc.t,fb,'in')}`);
+  if(tail>fa+CLIP_DB)notes.push(`cuts off sound at the end of the outgoing piece (${Math.round(tail-fa)} dB over the room): ${gapNote(a,out.t,fa,'out',out.trim)}`);
+  if(head>fb+CLIP_DB)notes.push(`starts inside sound (${Math.round(head-fb)} dB over the room): ${gapNote(b,inc.t,fb,'in',inc.trim)}`);
   if(Math.abs(fa-fb)>=ROOM_DB)notes.push(`room noise steps ${fb>fa?'up':'down'} ${Math.round(Math.abs(fa-fb))} dB`);
   const sa=speechAt(a,out.t-1.5,out.t),sb=speechAt(b,inc.t,inc.t+1.5);
   if(sa.db>-70&&sb.db>-70&&Math.abs(sa.db-sb.db)>=LEVEL_DB)notes.push(`voice ${sb.db>sa.db?'louder':'quieter'} by ${Math.round(Math.abs(sa.db-sb.db))} dB`);

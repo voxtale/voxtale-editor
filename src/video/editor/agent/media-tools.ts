@@ -55,7 +55,7 @@ export function mediaTools(ws:Workspace,change:Change):ToolDef<any>[] {
           const strip=await onsetStrip(ws.dir,path,c.words,fps,r.box).catch(()=>null);
           return {text:unsureText(clip,r,fps,strip?.at),...(strip?{images:[{data:strip.data,mime:'image/jpeg' as const}]}:{})};
         }
-        v=r.offset;note=`measured, match ${r.confidence.toFixed(1)}`;
+        v=r.offset;note=`measured, match ${r.confidence.toFixed(1)} (sure ≥ ${AV_SURE})`;
       }
       if(v===undefined)throw new Error('give offset or measure:true');
       const set=Math.abs(v)<0.001?undefined:v;
@@ -77,7 +77,7 @@ export function mediaTools(ws:Workspace,change:Change):ToolDef<any>[] {
 export function unsureText(clip:string,r:{offset:number;confidence:number},fps:number,at?:{word:string;t:number}):string {
   const ms=Math.round(Math.abs(r.offset)*1000);
   const guess=ms<20?'in step':`sound ${ms}ms ${r.offset>0?'ahead of':'behind'} the lips (set_av_offset ${clip} offset:${r.offset})`;
-  return [`${clip}: match ${r.confidence.toFixed(1)}, under the ${AV_SURE} it takes to set on its own; left as is.`,
+  return [`${clip}: match ${r.confidence.toFixed(1)} (sure ≥ ${AV_SURE}): too weak to set on its own; left as is.`,
     `Best guess: ${guess}.`,
     at?`Check: the strip shows the mouth over 5 frames, -2 to +2 around where "${at.word}" starts after a pause (${at.t.toFixed(2)}s). In step, the lips part on the middle frame; parting earlier means the sound is late, later means it is early (one frame = ${Math.round(1000/fps)}ms).`
       :'Check a talking moment with watch_cut, then set offset by hand.'].join('\n');
