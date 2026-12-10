@@ -9,7 +9,7 @@ export const LOOK_COLOR_NOTE='Log or HDR footage is converted to Rec.709 first, 
 
 export const SET_ANGLES_DESCRIPTION='Multicam: which camera shows and which mic plays, per word range of the talk clip. Ranges are inclusive word ids. layout: camera (one picture), split (two side by side; top and bottom on a tall canvas) or pip (companion small in pipCorner). auto.mic picks, per piece, the mic that sounds most active; auto.angle does the same for cameras (rough: loudness, not faces). Choices win over auto. clear:true goes back to the talk camera and its own sound. A camera or mic that does not hold the whole piece falls back to the talk clip (render lists it).';
 
-export const SET_AV_OFFSET_DESCRIPTION='Sound out of step with the picture on a clip (lips move before or after the words): measure:true compares mouth movement with loudness over the first minute and sets what it finds when the match is sure; offset sets it by hand (seconds, positive moves the sound later, -2..2). 0 clears it. Check a talking moment with watch_cut after.';
+export const SET_AV_OFFSET_DESCRIPTION='Sound out of step with the picture on a clip (lips move before or after the words): measure:true compares mouth movement with loudness over the first minute and sets what it finds when the match is sure; when unsure it sets nothing and returns its best guess, the match strength and a strip of mouth frames at a word start to check by eye; offset sets it by hand (seconds, positive moves the sound later, -2..2). 0 clears it. Check a talking moment with watch_cut after.';
 
 /** Skill v28 (./skill.ts): its own section. Opening with these roles is the open tool's job (OPEN_MEDIA_NOTE). */
 export const MULTICAM_SKILL_TEXT=`## Several cameras or mics

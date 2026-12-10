@@ -233,6 +233,28 @@ describe('set_captions position',()=>{
   });
 });
 
+describe('set_captions all (full captions)',()=>{
+  const said=(ws:{doc?:{tracks:{captions:{words:string[]}[]}}})=>ws.doc!.tracks.captions.flatMap(c=>c.words);
+  test('every kept word, no spans, past the 30-span cap; follows a recut',async()=>{
+    const {ws,call}=await start();
+    const text=await call('set_captions',{all:true});
+    expect(text).toContain('full captions');
+    expect(said(ws as never)).toEqual(Array.from({length:45},(_,i)=>`c1:${i}`));
+    await call('set_cut',{segments:[{clip:'c1',from:0,to:14},{clip:'c1',from:30,to:44}]});
+    expect(said(ws as never)).toEqual([...Array.from({length:15},(_,i)=>`c1:${i}`),...Array.from({length:15},(_,i)=>`c1:${30+i}`)]);
+  });
+  test('keeps the position; spans again turn it off; both or neither refused',async()=>{
+    const {ws,call}=await start();
+    await call('set_captions',{all:true,position:'top'});
+    expect(ws.doc!.tracks.captions.every(c=>c.y===undefined)).toBe(true);
+    await expect(call('set_captions',{all:true,spans:segments})).rejects.toThrow(/leave spans out/);
+    await expect(call('set_captions',{})).rejects.toThrow(/spans .* or all:true/);
+    await call('set_captions',{spans:[{clip:'c1',from:0,to:4}]});
+    expect(ws.captionsAll).toBeUndefined();
+    expect(said(ws as never)).toEqual(['c1:0','c1:1','c1:2','c1:3','c1:4']);
+  });
+});
+
 describe('faces found with the eyes (no face index, as the local MCP opens)',()=>{
   test('the nearest box of that clip within reach, none from another clip',()=>{
     const box={x:0.5,y:0.55,w:0.3,h:0.3};

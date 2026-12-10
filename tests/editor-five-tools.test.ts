@@ -16,7 +16,7 @@ import {correctionFor,frameStats,loudnessLines} from '../src/video/editor/agent/
 import {acceptedRules,asksToLast,decideRule,parseRules,pendingRules,proposeRule,retireRule,rulesBrief} from '../src/video/editor/rules';
 import {fileRules} from '../src/video/editor/rules-file';
 import {libraryByHash,libraryClipId,librarySound,sfxWarnings,soundPeak,SFX_RATE,SFX_SOUND_IDS} from '../src/video/sfx';
-import {loudnessReport,planRender} from '../src/video/render-edit';
+import {landLoudness,LOUDNESS_LANDING,loudnessReport,planRender} from '../src/video/render-edit';
 import {taskPrompt} from '../src/video/editor/agent/plan';
 import {mcpHandler} from '../src/video/editor/agent/mcp-protocol';
 import {localEditorServer} from '../src/video/editor/local-mcp/server';
@@ -172,6 +172,27 @@ describe('loudness (jxrx)',()=>{
     expect(rep[1]).toContain('on target');
     expect(rep[1]).toContain('over the -1 dBTP ceiling');
     expect(loudnessReport({before:{lufs:-19,truePeakDb:-2},gainDb:5,after:{lufs:-17,truePeakDb:-3}},{lufs:-14,truePeakDb:-1})[1]).toContain('-3.0 LU off target');
+    // A whole LU short is a miss, said plainly, with measured against target.
+    const short=loudnessReport({before:{lufs:-19,truePeakDb:-2},gainDb:5,after:{lufs:-15,truePeakDb:-1.6}},{lufs:-14,truePeakDb:-1})[1];
+    expect(short).toContain('-15.0 LUFS integrated');
+    expect(short).toContain('against the -14 LUFS target');
+    expect(short).toContain('-1.0 LU off target');
+    expect(short).not.toContain('on target');
+  });
+
+  test('the loudness pass corrects for what the limiter takes off',async()=>{
+    const target={lufs:-14,truePeakDb:-1};
+    // A limiter that costs 1 LU: one plain step from -19 lands at -15.
+    const tried:number[]=[];
+    const measure=async(g:number)=>{tried.push(g);return {lufs:-19+g-1,truePeakDb:-1.6};};
+    const g=await landLoudness({lufs:-19,truePeakDb:-2},target,measure);
+    expect(g).toBe(6);
+    expect(Math.abs(-19+g-1-target.lufs)).toBeLessThanOrEqual(LOUDNESS_LANDING);
+    expect(tried).toEqual([5,6]);
+    // Within a quarter LU and under the ceiling: left alone.
+    expect(await landLoudness({lufs:-14.1,truePeakDb:-3},target,measure)).toBe(0);
+    // 0.9 LU short is no longer close enough to skip.
+    expect(await landLoudness({lufs:-14.9,truePeakDb:-3},target,async g=>({lufs:-14.9+g,truePeakDb:-2}))).toBe(0.9);
   });
 });
 

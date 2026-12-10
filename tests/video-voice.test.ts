@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {clipRefSchema} from '@voxtale/editdoc';
 import {VOICE_STEP,packVoice,unpackVoice,voiceFrames,type FrameHost} from '@voxtale/frames';
 
-import {buildCut,packTranscript,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
+import {buildCut,checkCut,packTranscript,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import {editorTools,type Workspace} from '../src/video/editor/agent/tools';
 import {findRetakes,joinSound,retakeText,stressedWords,voiceOf,wordEdge,type Voice} from '../src/video/voice';
 
@@ -55,6 +55,15 @@ describe('stressed words',()=>{
     const c:JobClip={ref:clipRefSchema.parse({id:'c1',hash:'a'.repeat(64),name:'a.mov',kind:'video',role:'a-roll',roleSource:'index',duration:20,hasAudio:true}),words};
     expect(packTranscript(c,0.5,new Set([2]))).toContain('biggest *shift* is');
     expect(packTranscript(c)).not.toContain('*');
+  });
+  test('each line names its last word by id, and every tenth id; a join names its edge words',()=>{
+    const c:JobClip={ref:clipRefSchema.parse({id:'c1',hash:'a'.repeat(64),name:'a.mov',kind:'video',role:'a-roll',roleSource:'index',duration:20,width:640,height:360,hasAudio:true}),words};
+    const line=packTranscript(c).split('\n')[1]!;
+    expect(line).toMatch(/^\[0-14 [\d.]+-[\d.]+\] the biggest .* 10:of .* 14:now$/);
+    const job:Job={id:'j',name:'J',clips:[c],style:styleOf(undefined)};
+    const segs=[{clip:'c1',from:0,to:4},{clip:'c1',from:9,to:14}];
+    const join=checkCut(job,buildCut(job,segs),segs,0).joins[0]!;
+    expect(join).toContain('…the biggest shift is 4:that | 9:less of the whole job…');
   });
 });
 
@@ -126,6 +135,35 @@ describe('sound across a join',()=>{
   });
   test('no sound measured, nothing claimed',()=>{
     expect(joinSound({t:1},{voice:v,t:2})).toEqual([]);
+  });
+  test('clipped next to a gap: says where the gap is and the trim that reaches it',()=>{
+    const note=joinSound({voice:v,t:words[1]!.end+0.2,ends:true},{voice:v,t:words[5]!.start+0.1})[0]!;
+    expect(note).toContain('first word is clipped');
+    expect(note).toMatch(/gap in the sound .* earlier: set trim \{in: -0\.1\d?\}/);
+  });
+  test('a stutter with no gap ("every every"): says so and how to cut inside it',()=>{
+    // Two words that touch: sound all the way through.
+    const run=[{id:0,text:'Every',start:1,end:1.3},{id:1,text:'every',start:1.3,end:1.6},{id:2,text:'other',start:1.6,end:1.9}];
+    const sv=voice(4,t=>t>=1&&t<1.9?{db:TALK,f0:120}:{db:ROOM});
+    const note=joinSound({voice:sv,t:0.8,ends:true},{voice:sv,t:run[1]!.start}).join('\n');
+    expect(note).toContain('no gap in the sound');
+    expect(note).toContain('run together');
+    expect(note).toContain('trim {in: 0.04}');
+  });
+});
+
+describe('segment trim (a cut inside a word)',()=>{
+  const words=[{id:0,text:'Every',start:1,end:1.3},{id:1,text:'every',start:1.3,end:1.6},{id:2,text:'other',start:1.6,end:1.9},{id:3,text:'change.',start:1.9,end:2.3}];
+  const c:JobClip={ref:clipRefSchema.parse({id:'c1',hash:'a'.repeat(64),name:'a.mov',kind:'video',role:'a-roll',roleSource:'index',duration:10,width:640,height:360,hasAudio:true,fps:{num:25,den:1}}),words};
+  const job:Job={id:'j',name:'J',clips:[c],style:styleOf(undefined)};
+  test('moves the start later and the end earlier by whole frames',()=>{
+    const plain=buildCut(job,[{clip:'c1',from:1,to:3}]).tracks['a-roll'][0]!;
+    const cut=buildCut(job,[{clip:'c1',from:1,to:3,trim:{in:0.08,out:-0.04}}]).tracks['a-roll'][0]!;
+    expect(cut.in).toBeCloseTo(plain.in+0.08,3);
+    expect(cut.out).toBeCloseTo(plain.out-0.04,3);
+  });
+  test('a trim that leaves nothing is refused',()=>{
+    expect(()=>buildCut(job,[{clip:'c1',from:1,to:1,trim:{in:0.3,out:-0.3}}])).toThrow(/trim leaves nothing/);
   });
 });
 

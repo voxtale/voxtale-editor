@@ -9,7 +9,7 @@ import {ffmpegPath,ffprobePath} from './ffmpeg-path';
 import {mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {
-  CAPTION_DIM,CAPTION_LINE_HEIGHT,CAPTION_POP,captionLineCount,captionTop,captionLook,captionPlacement,captionText,captionWords,cutFade,dbToVolume,duckPoints,lanes,limiterCeiling,loudnessGain,mixSpeech,parseLoudness,
+  CAPTION_DIM,CAPTION_LINE_HEIGHT,CAPTION_POP,captionLineCount,captionTop,captionLook,captionPlacement,captionText,captionWords,cutFade,dbToVolume,duckPoints,lanes,limiterCeiling,mixSpeech,parseLoudness,
   shown,textContent,toSrt,textLook,textPosition,pipBox,transitionJoins,zoomKeysBetween,
   SETTLE_BACK,splitBoxes,stackBoxes,coverRegion,companionSources,speechSounds,clipLut,parseCube,pictureSource,writeCube,LUT_SIZE,type Easing,type EditDoc,type MotionTrack,type Reframe,trackAt,type LoudnessLevel,type MaskObject,type ZoomKey,type ZoomProperty,
 } from '@voxtale/editdoc';
@@ -821,13 +821,39 @@ export async function writeLuts(doc:EditDoc,dir:string):Promise<Record<string,st
   return out;
 }
 
+/** The render lands within this many LU of the target, or says it missed. */
+export const LOUDNESS_LANDING=0.5;
+
+/**
+ * The gain that lands the mix on target through the limiter. The limiter
+ * pulls loud speech down (about 1 LU at a -1.5 dBFS ceiling), so one gain
+ * step from the raw mix falls short: measure the gained, limited mix and
+ * correct, up to `passes` times. `measure(g)` is the loudness after gain g.
+ */
+export async function landLoudness(before:LoudnessLevel,target:LoudnessLevel,measure:(gainDb:number)=>Promise<LoudnessLevel|undefined>,passes=3):Promise<number> {
+  const clamp=(g:number)=>Math.round(Math.max(-24,Math.min(24,g))*10)/10;
+  if(Math.abs(target.lufs-before.lufs)<=LOUDNESS_LANDING/2&&before.truePeakDb<=target.truePeakDb)return 0;
+  let g=clamp(target.lufs-before.lufs);
+  for(let i=0;i<passes;i++) {
+    const m=await measure(g);
+    if(!m)break;
+    const off=target.lufs-m.lufs;
+    if(Math.abs(off)<=LOUDNESS_LANDING/2)break;
+    const next=clamp(g+off);
+    if(next===g)break;
+    g=next;
+  }
+  return g;
+}
+
 /** The programme loudness against its target, as lines for a person or the agent. */
 export function loudnessReport(l:NonNullable<RenderEditResult['loudness']>,target:{lufs:number;truePeakDb:number}):string[] {
   const fmt=(x:LoudnessLevel)=>`${x.lufs.toFixed(1)} LUFS integrated, true peak ${x.truePeakDb.toFixed(1)} dBTP`;
-  const out=[`mix as built: ${fmt(l.before)}; gain ${l.gainDb>=0?'+':''}${l.gainDb.toFixed(1)} dB to the ${target.lufs} LUFS target`];
+  const out=[`mix as built: ${fmt(l.before)}; gain ${l.gainDb>=0?'+':''}${l.gainDb.toFixed(1)} dB toward the ${target.lufs} LUFS target`];
   if(l.after) {
-    const off=l.after.lufs-target.lufs,over=l.after.truePeakDb-target.truePeakDb;
-    out.push(`delivered: ${fmt(l.after)} (${Math.abs(off)<=1?'on target':`${off>0?'+':''}${off.toFixed(1)} LU off target`}${over>0.2?`; peak ${over.toFixed(1)} dB over the ${target.truePeakDb} dBTP ceiling`:''})`);
+    const off=Math.round((l.after.lufs-target.lufs)*10)/10,over=l.after.truePeakDb-target.truePeakDb;
+    const where=Math.abs(off)<=LOUDNESS_LANDING?`on target, within ${LOUDNESS_LANDING} LU`:`${off>0?'+':''}${off.toFixed(1)} LU off target, missed the ±${LOUDNESS_LANDING} LU it aims for`;
+    out.push(`delivered: ${fmt(l.after)} against the ${target.lufs} LUFS target (${where}${over>0.2?`; peak ${over.toFixed(1)} dB over the ${target.truePeakDb} dBTP ceiling`:''})`);
   }
   return out;
 }
@@ -945,11 +971,13 @@ async function renderWith(o:RenderEditOptions,ffmpeg:string,ffprobe:string,enc:V
     await writeFile(vlist,chunks.map(c=>quoteList(join(o.work,`v${c.k}.${ext}`))+(ts?`\nduration ${num((c.c1-c.c0)/plan.fps)}`:'')).join('\n'));
     await writeFile(alist,chunks.map(c=>quoteList(join(o.work,`a${c.k}.wav`))).join('\n'));
     await ff(['-f','concat','-safe','0','-i',alist,'-c','copy','-rf64','auto','-y',mixWav]);
-    // Loudness: one gain step and a limiter, as the desktop export applies.
+    // Loudness: a gain and a limiter, the gain corrected for what the limiter takes off.
     const target={lufs:o.doc.mix.loudnessLufs,truePeakDb:o.doc.mix.truePeakDb};
-    const before=parseLoudness(await run(ffmpeg,['-hide_banner','-nostdin','-i',mixWav,'-af','ebur128=peak=true:framelog=quiet','-f','null','-'],o.signal));
-    const gainDb=before?loudnessGain(before,target):0;
-    const af=gainDb?['-af',`volume=${gainDb}dB,alimiter=limit=${limiterCeiling(target.truePeakDb).toFixed(4)}:level=0`]:[];
+    const loud=(af:string[])=>run(ffmpeg,['-hide_banner','-nostdin','-i',mixWav,...af,'-f','null','-'],o.signal).then(parseLoudness);
+    const gained=(g:number)=>`volume=${g}dB,alimiter=limit=${limiterCeiling(target.truePeakDb).toFixed(4)}:level=0`;
+    const before=await loud(['-af','ebur128=peak=true:framelog=quiet']);
+    const gainDb=before?await landLoudness(before,target,g=>loud(['-af',`${gained(g)},ebur128=peak=true:framelog=quiet`])):0;
+    const af=gainDb?['-af',gained(gainDb)]:[];
     const srt=join(o.work,'captions.srt');
     if(soft)await writeFile(srt,toSrt(o.doc));
     await ff([

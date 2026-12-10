@@ -1,5 +1,6 @@
 import {describe,expect,test} from 'bun:test';
-import {activityLevels,avOffsetFrom,crossCorrelate,envelope,placeBySound} from '../src/video/sound-sync';
+import {activityLevels,AV_SURE,avOffsetFrom,avOffsetScore,crossCorrelate,envelope,placeBySound} from '../src/video/sound-sync';
+import {unsureText} from '../src/video/editor/agent/media-tools';
 import {colorFromTags,needsProxy,profileOf} from '../src/video/footage-media';
 import {syncFromGroups} from '../src/video/editor/agent/multicam';
 
@@ -47,6 +48,30 @@ describe('sound sync', () => {
     const r=avOffsetFrom(motion,loud,25);
     expect(r?.offset).toBeCloseTo(-4/25,3);
     expect(avOffsetFrom(new Array(600).fill(1),new Array(600).fill(1),25)).toBeNull();
+  });
+
+  test('avOffsetScore: a broad lip match is sure; a faint one comes back unsure with its guess', () => {
+    // Smoothed like real lip motion: the correlation is wide, so the old peak/median test never passed.
+    const smooth=(x:Float64Array)=>[...x].map((_,i)=>{let s=0;for(let k=-3;k<=3;k++)s+=x[Math.min(x.length-1,Math.max(0,i+k))]!;return s/7;});
+    const lips=smooth(noise(1500,3)),room=noise(1500,9);
+    const loud=[0,0,0,...lips.slice(0,1497)].map((v,i)=>v+0.3*room[i]!);
+    const sure=avOffsetScore(lips,loud,25)!;
+    expect(sure.offset).toBeCloseTo(-3/25,3);
+    expect(sure.confidence).toBeGreaterThanOrEqual(AV_SURE);
+    expect(sure.sure).toBe(true);
+    const faint=avOffsetScore(lips,loud.map((v,i)=>0.02*v+room[(i*7)%1500]!),25)!;
+    expect(faint.sure).toBe(false);
+    expect(avOffsetFrom(lips,loud.map((v,i)=>0.02*v+room[(i*7)%1500]!),25)).toBeNull();
+  });
+
+  test('unsureText: says it set nothing, gives the guess as a call and how to read the strip', () => {
+    const t=unsureText('c1',{offset:0.12,confidence:3.7},25,{word:'every',t:13.27});
+    expect(t).toContain('match 3.7');
+    expect(t).toContain('left as is');
+    expect(t).toContain('set_av_offset c1 offset:0.12');
+    expect(t).toContain('"every"');
+    expect(t).toContain('one frame = 40ms');
+    expect(unsureText('c1',{offset:0.004,confidence:2},25)).toContain('in step');
   });
 });
 

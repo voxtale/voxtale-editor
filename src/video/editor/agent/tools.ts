@@ -57,6 +57,8 @@ export interface Workspace {
   segments:Segment[];
   placements:GraphicPlacement[];
   captions:CaptionSpan[];
+  /** Full captions: every word the cut keeps, in place of `captions` (set_captions all:true). */
+  captionsAll?:boolean;
   /** Lines to punch in on, by word span. */
   zooms:CaptionSpan[];
   broll:BrollPlacement[];
@@ -229,7 +231,7 @@ async function findEyes(ws:Workspace,doc:EditDoc):Promise<boolean> {
 
 export async function save(ws:Workspace):Promise<void> {
   const build=()=>buildCut(ws.job,ws.segments,{graphics:ws.placements.filter(p=>ws.graphics[p.shows??p.id]).map(p=>({...p,placement:ws.graphics[p.shows??p.id]!.place,
-    ...(p.variants?{variants:p.variants.filter(v=>ws.graphics[v.id]).map(v=>({id:v.id,placement:ws.graphics[v.id]!.place}))}:{})})),captions:ws.captions,zooms:ws.zooms,broll:ws.broll,text:ws.text,chapters:ws.chapters,...(ws.music?{music:ws.music}:{}),...(ws.wordFixes?.length?{wordFixes:ws.wordFixes}:{}),
+    ...(p.variants?{variants:p.variants.filter(v=>ws.graphics[v.id]).map(v=>({id:v.id,placement:ws.graphics[v.id]!.place}))}:{})})),captions:ws.captions,...(ws.captionsAll?{captionsAll:true}:{}),zooms:ws.zooms,broll:ws.broll,text:ws.text,chapters:ws.chapters,...(ws.music?{music:ws.music}:{}),...(ws.wordFixes?.length?{wordFixes:ws.wordFixes}:{}),
     ...(ws.sfx?{sfx:ws.sfx}:{}),...(ws.grades?{grades:ws.grades}:{}),...(ws.clipSettings?{clipSettings:ws.clipSettings}:{}),...(ws.syncGroups?{multicam:{...ws.syncGroups,...ws.angles}}:{}),...(ws.logo?{logo:{ref:ws.logo.ref,items:ws.logo.items}}:{}),
     ...(ws.frame?{frame:{aspect:ws.frame.aspect}}:{}),...(ws.reframes?{reframes:ws.reframes}:{}),...(ws.stacks?{stacks:ws.stacks}:{}),...(ws.motionTracks?{motionTracks:ws.motionTracks}:{}),
     eyesAt:(clip,t)=>ws.eyeCache?.get(eyeKey(clip,t))??undefined,
@@ -261,7 +263,7 @@ export async function save(ws:Workspace):Promise<void> {
 
 /** What save() keeps of the agent's work, in state.json; with no cut yet, the clip settings that wait for one. */
 export async function writeState(ws:Workspace):Promise<void> {
-  await writeFile(join(ws.dir,'state.json'),JSON.stringify({levels:ws.levels,segments:ws.segments,placements:ws.placements,captions:ws.captions,zooms:ws.zooms,broll:ws.broll,text:ws.text,chapters:ws.chapters,music:ws.music,wordFixes:ws.wordFixes,graphics:ws.graphics,finished:ws.finished,hand:ws.hand,
+  await writeFile(join(ws.dir,'state.json'),JSON.stringify({levels:ws.levels,segments:ws.segments,placements:ws.placements,captions:ws.captions,captionsAll:ws.captionsAll,zooms:ws.zooms,broll:ws.broll,text:ws.text,chapters:ws.chapters,music:ws.music,wordFixes:ws.wordFixes,graphics:ws.graphics,finished:ws.finished,hand:ws.hand,
     sfx:ws.sfx,sfxPeaks:ws.sfxPeaks,grades:ws.grades,clipSettings:ws.clipSettings,angles:ws.angles,proposedRules:ws.proposedRules,logo:ws.logo??null,
     frame:ws.frame??null,reframes:ws.reframes??null,stacks:ws.stacks??null,motionTracks:ws.motionTracks??null},null,1));
 }
@@ -398,6 +400,10 @@ const segmentSchema=z.object({
   transition:transitionField,
   audioLead,audioLag,
   fade:fadeField,
+  trim:z.object({
+    in:z.number().min(-0.3).max(0.3).optional().describe('seconds to move the start: positive starts later, inside the first word'),
+    out:z.number().min(-0.3).max(0.3).optional().describe('seconds to move the end: negative ends earlier, inside the last word'),
+  }).strict().optional().describe('a cut inside a word: where words run together with no gap (a stutter like "every every"), move the start or end by a few hundredths; the sound at joins note says how far the nearest gap is'),
   clean:z.object({
     pause:z.number().min(0.05).max(1.5).optional().describe('seconds of pause kept between phrases; default 0.25'),
     fillers:z.boolean().optional().describe('drop hesitations (um, uh, erm); default true'),
@@ -416,7 +422,7 @@ const shotSchema=z.object({
 
 /** Change workspace state and rebuild; on a build error, put it back. */
 export async function change(ws:Workspace,f:()=>void,o:{named?:string[];drop?:string[]}={}):Promise<void> {
-  const before={segments:ws.segments,placements:ws.placements,captions:ws.captions,zooms:ws.zooms,broll:ws.broll,text:ws.text,chapters:ws.chapters,music:ws.music,wordFixes:ws.wordFixes,sfx:ws.sfx,grades:ws.grades,clipSettings:ws.clipSettings,angles:ws.angles,frame:ws.frame,reframes:ws.reframes,stacks:ws.stacks,motionTracks:ws.motionTracks};
+  const before={segments:ws.segments,placements:ws.placements,captions:ws.captions,captionsAll:ws.captionsAll,zooms:ws.zooms,broll:ws.broll,text:ws.text,chapters:ws.chapters,music:ws.music,wordFixes:ws.wordFixes,sfx:ws.sfx,grades:ws.grades,clipSettings:ws.clipSettings,angles:ws.angles,frame:ws.frame,reframes:ws.reframes,stacks:ws.stacks,motionTracks:ws.motionTracks};
   f();
   ws.cutChanged=JSON.stringify(before.segments)!==JSON.stringify(ws.segments);
   ws.named=o.named?.length?new Set(o.named):undefined;
@@ -486,7 +492,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
   };
 
   const tools:ToolDef<any>[]=[
-    defineTool({name:'get_transcript',description:'Word-timed transcript of a clip, one phrase per line: [firstId-lastId start-end] text. Pauses are marked. Words the speaker leans on (louder, higher, longer than the words around them, measured from the sound) are marked *so*. After it: lines said more than once, each take with its word ids and how it was said, and words said twice back to back (stutters, restarts). Cut by word id.',
+    defineTool({name:'get_transcript',description:'Word-timed transcript of a clip, one phrase per line: [firstId-lastId start-end] text; id:word gives the id of the line\'s last word and of every tenth word. Pauses are marked. Words the speaker leans on (louder, higher, longer than the words around them, measured from the sound) are marked *so*. After it: lines said more than once, each take with its word ids and how it was said, and words said twice back to back (stutters, restarts). Cut by word id.',
       input:{clip:z.string().optional().describe('clip id; omit for all clips')},
       run:async({clip})=>{
         await loadVoices(ws);
@@ -562,16 +568,19 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         return {text:report(ws)+cleanNote(ws)};
       }}),
 
-    defineTool({name:'set_captions',description:'Replace the caption spans. Only these words get captions (an editable caption track, not burnt into the picture): the hook and the few lines that carry the main ideas, not the whole video. Spans follow their words through recuts; words not in the cut are skipped. Empty list = no captions.',
+    defineTool({name:'set_captions',description:'Replace the captions (an editable caption track, not burnt into the picture). spans: only these words get captions — the hook and the few lines that carry the main ideas. all:true: full captions, every word the cut keeps, no spans and no cap; use it when the creator wants the whole video captioned. Either way captions follow their words through recuts; words not in the cut are skipped. Empty spans (without all) = no captions.',
       input:{spans:z.array(z.object({
         clip:z.string(),from:z.number().int().describe('first word id (inclusive)'),to:z.number().int().describe('last word id (inclusive)'),
         why:z.string().max(120).optional().describe('hook / key idea / number …'),
-      })).max(30),
+      })).max(30).optional().describe('the words to caption; required unless all:true'),
+      all:z.boolean().optional().describe('true: caption every word in the cut (full captions), now and after any recut; spans must be left out. false or omitted with spans: back to spans only'),
       look:z.enum(CAPTION_PRESET_IDS as [CaptionPresetId,...CaptionPresetId[]]).optional().describe(`how captions look: ${Object.entries(CAPTION_PRESETS).map(([id,p])=>`${id} (${describeLook(p.style)})`).join('; ')}. Omit to keep the current look`),
       position:z.enum(CAPTION_POSITIONS).optional().describe('where captions sit: auto (the default: the bottom of the frame; code moves them only while the bottom would cover the mouth or a text card or graphic panel on screen, below the mouth or just above the panel first, above the head last, steady per stretch), bottom, middle or top. Keep auto to dodge panels; pin a place only when the creator asks. Omit to keep the current position'),
       font:z.enum(BUNDLED_FONTS.map(f=>f.family) as [string,...string[]]).optional().describe(`caption font, shipped with the editor (renders the same on any machine): ${bundledFontList()}. Default Montserrat. The look's weight picks the nearest face; one-weight fonts ignore it. Omit to keep the current font`)},
-      run:async({spans,look,position,font})=>{
+      run:async({spans,all,look,position,font})=>{
         if(!ws.segments.length)throw new Error('set a cut first');
+        if(all&&spans)throw new Error('all:true captions every word in the cut: leave spans out');
+        if(!all&&!spans)throw new Error('give spans (the words to caption) or all:true (full captions)');
         if(look&&ws.captionLookKept)throw new Error('the creator chose the caption look on the last cut; call again without look');
         if(position&&ws.captionLookKept)throw new Error('the creator chose the caption look and position on the last cut; call again without position');
         if(font&&ws.captionLookKept)throw new Error('the creator chose the caption look and font on the last cut; call again without font');
@@ -582,11 +591,9 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
           if(position)cs={...cs,position};
           if(font)cs={...cs,font};
           if(cs!==style.brand.captionStyle)ws.job.style={...style,brand:{...style.brand,captionStyle:cs}};
-          await change(ws,()=>{ws.captions=spans;});
+          await change(ws,()=>{ws.captions=all?[]:spans!;ws.captionsAll=all?true:undefined;});
         } catch(e){ws.job.style=style;throw e;}
-        const caps=ws.doc!.tracks.captions;
-        const {position:at,font:cf}=ws.job.style.brand.captionStyle;
-        return {text:caps.length?`${caps.length} caption lines, ${caps.reduce((n,c)=>n+c.end-c.start,0).toFixed(1)}s, ${cf?`font ${cf}, `:''}position ${at}:\n${caps.map(c=>`${c.start.toFixed(1)}-${c.end.toFixed(1)}s${c.y!==undefined?` @${Math.round(c.y*100)}%`:''} ${c.text}`).join('\n')}`:'no captions in the cut'};
+        return {text:captionsText(ws)};
       }}),
 
     defineTool({name:'set_zooms',description:`Replace the punch-ins. Only these lines zoom in on the speaker: the few that carry the video — the thesis, a number, a punchline, a turn in the argument. A zoom is stress; on every other line it is a tic. Code frames the face and holds the zoom for the line; none while a graphic is up. Jump cuts stay wide. Empty list = no zooms.`,
@@ -927,4 +934,16 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
       return {text:`Finished. ${c.problems.length} open problem(s).${levelled?` Speech level matched on ${levelled} segment(s).`:''}\n${loudnessLines(ws,ws.doc!).join('\n')}\nStop now.`};
     }}));
   return tools.map(t=>withKeepNotes(ws,t));
+}
+
+/** Lines listed in a set_captions reply; full captions list the first ones and a count. */
+const CAPTION_LINES_SHOWN=40;
+/** What set_captions says back: count, length, font, position and the lines (the first ones when there are many). */
+export function captionsText(ws:Pick<Workspace,'doc'|'job'|'captionsAll'>):string {
+  const caps=ws.doc?.tracks.captions??[];
+  if(!caps.length)return ws.captionsAll?'full captions on, but no words in the cut':'no captions in the cut';
+  const {position:at,font:cf}=ws.job.style.brand.captionStyle;
+  const shown=caps.slice(0,CAPTION_LINES_SHOWN).map(c=>`${c.start.toFixed(1)}-${c.end.toFixed(1)}s${c.y!==undefined?` @${Math.round(c.y*100)}%`:''} ${c.text}`);
+  const more=caps.length>shown.length?[`… ${caps.length-shown.length} more (timeline shows them all)`]:[];
+  return `${ws.captionsAll?'full captions (every word in the cut, kept through recuts): ':''}${caps.length} caption lines, ${caps.reduce((n,c)=>n+c.end-c.start,0).toFixed(1)}s, ${cf?`font ${cf}, `:''}position ${at}:\n${[...shown,...more].join('\n')}`;
 }

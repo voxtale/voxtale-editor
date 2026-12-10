@@ -349,6 +349,27 @@ const speechAt=(v:Voice,a:number,b:number)=>{
   return {db:loud.length?10*Math.log10(loud.reduce((n,d)=>n+10**(d/10),0)/loud.length):-120,f0:s.f0.length>=5?pct(s.f0,0.5):0};
 };
 
+/** A dip this far over the room or less is a gap between words: pauses sit 0-13 dB over it, breaths up to about 20. */
+const GAP_DB=20;
+/** How far either side of a cut edge a gap is looked for, seconds. */
+const GAP_REACH=0.15;
+
+/**
+ * At a cut edge inside sound: is there a gap between words near it, and what
+ * to do. No gap: the words run together (a stutter, fast speech), so the cut
+ * already sits as well as words allow and a segment trim moves it inside the word.
+ */
+export function gapNote(v:Voice,t:number,floor:number,side:'in'|'out'):string {
+  const a=at(Math.max(0,t-GAP_REACH)),b=Math.min(v.db.length,at(t+GAP_REACH));
+  let best=a;
+  for(let k=a;k<b;k++)if(v.db[k]!<v.db[best]!||(v.db[k]===v.db[best]&&Math.abs(k*VOICE_STEP-t)<Math.abs(best*VOICE_STEP-t)))best=k;
+  const quiet=Math.round((v.db[best]??-120)-floor),move=+(best*VOICE_STEP-t).toFixed(2);
+  const word=side==='in'?'the first word':'the last word',field=side==='in'?'in':'out';
+  if(quiet<=GAP_DB&&Math.abs(move)>=VOICE_STEP)return `${word} is clipped; a gap in the sound (${quiet} dB over the room) sits ${Math.round(Math.abs(move)*1000)}ms ${move>0?'later':'earlier'}: set trim {${field}: ${move}} on this segment to cut there`;
+  if(quiet<=GAP_DB)return `${word} is clipped, though a gap sits at the cut: listen in watch_cut before changing it`;
+  return `no gap in the sound within ${GAP_REACH*1000}ms either side (quietest ${quiet} dB over the room): the words run together (a stutter or fast speech), and the cut sits at the quietest point between them. Listen in watch_cut; to cut inside the word, set trim {${field}: ${side==='in'?'0.04':'-0.04'}} (seconds) on this segment, or cut a word ${side==='in'?'later':'earlier'}`;
+}
+
 /** What a viewer hears go wrong across one join; empty when it sounds clean. */
 export function joinSound(out:JoinSide,inc:JoinSide):string[] {
   const a=out.voice,b=inc.voice,notes:string[]=[];
@@ -356,8 +377,8 @@ export function joinSound(out:JoinSide,inc:JoinSide):string[] {
   const fa=floorAt(a,out.t),fb=floorAt(b,inc.t);
   const edge=(v:Voice,t0:number,t1:number)=>{const s=span(v,Math.max(0,t0),t1).db;return s.length?Math.max(...s):-120;};
   const tail=edge(a,out.t-0.04,out.t),head=edge(b,inc.t,inc.t+0.04);
-  if(tail>fa+CLIP_DB)notes.push(`cuts off sound at the end of the outgoing piece (${Math.round(tail-fa)} dB over the room): the last word is clipped`);
-  if(head>fb+CLIP_DB)notes.push(`starts inside sound (${Math.round(head-fb)} dB over the room): the first word is clipped`);
+  if(tail>fa+CLIP_DB)notes.push(`cuts off sound at the end of the outgoing piece (${Math.round(tail-fa)} dB over the room): ${gapNote(a,out.t,fa,'out')}`);
+  if(head>fb+CLIP_DB)notes.push(`starts inside sound (${Math.round(head-fb)} dB over the room): ${gapNote(b,inc.t,fb,'in')}`);
   if(Math.abs(fa-fb)>=ROOM_DB)notes.push(`room noise steps ${fb>fa?'up':'down'} ${Math.round(Math.abs(fa-fb))} dB`);
   const sa=speechAt(a,out.t-1.5,out.t),sb=speechAt(b,inc.t,inc.t+1.5);
   if(sa.db>-70&&sb.db>-70&&Math.abs(sa.db-sb.db)>=LEVEL_DB)notes.push(`voice ${sb.db>sa.db?'louder':'quieter'} by ${Math.round(Math.abs(sa.db-sb.db))} dB`);

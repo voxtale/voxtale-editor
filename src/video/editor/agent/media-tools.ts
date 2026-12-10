@@ -1,7 +1,10 @@
 // Agent tools for multicam picks and A/V offset. Text lives in media-skill-text.ts.
 import {z} from 'zod/v4';
 import {groupOf,PIP_CORNERS} from '@voxtale/editdoc';
-import {measureAvOffset} from '../../sound-sync';
+import {readFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {AV_SURE,measureAvOffset} from '../../sound-sync';
+import {ff} from './look';
 import {clipOf} from './cut';
 import type {AngleChoice} from './multicam';
 import {SET_ANGLES_DESCRIPTION,SET_AV_OFFSET_DESCRIPTION} from './media-skill-text';
@@ -47,7 +50,11 @@ export function mediaTools(ws:Workspace,change:Change):ToolDef<any>[] {
         if(!path)throw new Error(`${clip}: source file not known`);
         const fps=c.ref.fps?c.ref.fps.num/c.ref.fps.den:30;
         const r=await measureAvOffset(path,fps);
-        if(!r)return {text:`${clip}: no sure match between mouth movement and sound; left as is (set offset by hand if you see it)`};
+        if(!r)return {text:`${clip}: too little speech in the first minute to measure; left as is (set offset by hand if you see it)`};
+        if(!r.sure) {
+          const strip=await onsetStrip(ws.dir,path,c.words,fps,r.box).catch(()=>null);
+          return {text:unsureText(clip,r,fps,strip?.at),...(strip?{images:[{data:strip.data,mime:'image/jpeg' as const}]}:{})};
+        }
         v=r.offset;note=`measured, match ${r.confidence.toFixed(1)}`;
       }
       if(v===undefined)throw new Error('give offset or measure:true');
@@ -64,4 +71,30 @@ export function mediaTools(ws:Workspace,change:Change):ToolDef<any>[] {
       return {text:set===undefined?`${clip}: sound back in place (${note})`:`${clip}: sound moved ${set>0?'later':'earlier'} by ${Math.abs(set).toFixed(3)}s (${note})`};
     }}));
   return tools;
+}
+
+/** The set_av_offset reply on a match too weak to apply: the best guess, how sure, and how to check it. */
+export function unsureText(clip:string,r:{offset:number;confidence:number},fps:number,at?:{word:string;t:number}):string {
+  const ms=Math.round(Math.abs(r.offset)*1000);
+  const guess=ms<20?'in step':`sound ${ms}ms ${r.offset>0?'ahead of':'behind'} the lips (set_av_offset ${clip} offset:${r.offset})`;
+  return [`${clip}: match ${r.confidence.toFixed(1)}, under the ${AV_SURE} it takes to set on its own; left as is.`,
+    `Best guess: ${guess}.`,
+    at?`Check: the strip shows the mouth over 5 frames, -2 to +2 around where "${at.word}" starts after a pause (${at.t.toFixed(2)}s). In step, the lips part on the middle frame; parting earlier means the sound is late, later means it is early (one frame = ${Math.round(1000/fps)}ms).`
+      :'Check a talking moment with watch_cut, then set offset by hand.'].join('\n');
+}
+
+/**
+ * Five frames of the mouth, -2 to +2 around a word that starts after a pause
+ * (the lips part there), side by side: the eye check for an unsure A/V match.
+ */
+export async function onsetStrip(dir:string,path:string,words:readonly {text:string;start:number;end:number}[],fps:number,box:{x:number;y:number;w:number;h:number}):Promise<{data:Uint8Array;at:{word:string;t:number}}|null> {
+  const w=words.find((x,i)=>x.start-(i?words[i-1]!.end:0)>=0.4&&x.start>2/fps)??words.find(x=>x.start>2/fps);
+  if(!w)return null;
+  // The mouth box with room around it: twice as wide, three times as tall, kept in frame.
+  const cw=Math.min(1,box.w*2),ch=Math.min(1,box.h*3),cx=Math.min(1-cw,Math.max(0,box.x+box.w/2-cw/2)),cy=Math.min(1-ch,Math.max(0,box.y+box.h/2-ch/2));
+  const out=join(dir,`av-check-${process.pid}.jpg`);
+  await ff(['-ss',(w.start-2/fps).toFixed(3),'-i',path,'-frames:v','1','-vf',`crop=iw*${cw}:ih*${ch}:iw*${cx}:ih*${cy},scale=240:-2,tile=5x1:padding=4`,'-q:v','4',out]);
+  const data=new Uint8Array(await readFile(out));
+  await rm(out,{force:true});
+  return {data,at:{word:w.text,t:w.start}};
 }

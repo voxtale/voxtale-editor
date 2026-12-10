@@ -3,6 +3,7 @@
 // Method: 8 kHz mono, a 500 Hz loudness
 // envelope (mean |x| over 16 samples), log-compressed and normalised, then
 // FFT cross-correlation; confidence = peak over the median |c|, sure from 8.
+// A/V offset scores its own way (avOffsetScore).
 import {ffmpegPath} from './ffmpeg-path';
 
 export const SYNC_RATE=8000;
@@ -116,30 +117,76 @@ export function activityLevels(x:Float32Array,rate=SYNC_RATE,step=0.1):number[] 
   return out;
 }
 
+/** An A/V offset match counts as sure from this many spreads over the far lags. */
+export const AV_SURE=4;
+
+/** A measured A/V offset. confidence: how far the best near lag stands over lags 1-5 s away, in spreads; sure from AV_SURE. */
+export interface AvOffset {offset:number;confidence:number;sure:boolean}
+
 /**
  * A clip's A/V offset from mouth motion and loudness, one value per frame:
  * the lag (within ±maxLag s) where they agree best. Positive: the sound is
- * early, move it later. Null when the match is weak (confidence < 3).
+ * early, move it later. Confidence compares that agreement with lags 1-5 s
+ * away (no real match there): lips and loudness agree broadly, so the peak
+ * over the median of a ±0.5 s window never told a match from noise.
+ * Null only when the input is too short or flat to measure.
  */
+export function avOffsetScore(motion:readonly number[],loud:readonly number[],fps:number,maxLag=0.5):AvOffset|null {
+  const n=Math.min(motion.length,loud.length);
+  const z=(xs:readonly number[])=>{const m=xs.reduce((s,x)=>s+x,0)/(n||1),sd=Math.sqrt(xs.reduce((s,x)=>s+(x-m)**2,0)/(n||1));return sd?xs.map(x=>(x-m)/sd):null;};
+  const a=z(motion.slice(0,n)),b=z(loud.slice(0,n));
+  if(!a||!b)return null;
+  const near=Math.round(maxLag*fps),gap=Math.max(near+1,Math.round(fps)),far=Math.round(5*fps);
+  if(n<far*2)return null;
+  // Mean product at lag k: loud[t] against motion[t+k].
+  const at=(k:number)=>{let s=0,c=0;for(let t=Math.max(0,-k);t<n&&t+k<n;t++){s+=b[t]!*a[t+k]!;c++;}return c?s/c:0;};
+  let best=-Infinity,lag=0;
+  for(let k=-near;k<=near;k++){const v=at(k);if(v>best){best=v;lag=k;}}
+  const off:number[]=[];
+  for(let k=gap;k<=far;k++)off.push(at(k),at(-k));
+  const m=off.reduce((s,x)=>s+x,0)/off.length,sd=Math.sqrt(off.reduce((s,x)=>s+(x-m)**2,0)/off.length)||1e-9;
+  const confidence=Math.round((best-m)/sd*10)/10;
+  return {offset:Math.round(lag/fps*1000)/1000,confidence,sure:confidence>=AV_SURE};
+}
+
+/** avOffsetScore when the match is sure, else null. */
 export function avOffsetFrom(motion:readonly number[],loud:readonly number[],fps:number,maxLag=0.5):{offset:number;confidence:number}|null {
-  const z=(xs:readonly number[])=>{const m=xs.reduce((s,x)=>s+x,0)/(xs.length||1),sd=Math.sqrt(xs.reduce((s,x)=>s+(x-m)**2,0)/(xs.length||1))||1;return xs.map(x=>(x-m)/sd);};
-  const r=crossCorrelate(z(motion),z(loud),Math.round(maxLag*fps));
-  return r.confidence>=3?{offset:Math.round(r.lag/fps*1000)/1000,confidence:r.confidence}:null;
+  const r=avOffsetScore(motion,loud,fps,maxLag);
+  return r?.sure?{offset:r.offset,confidence:r.confidence}:null;
+}
+
+type Box={x:number;y:number;w:number;h:number};
+/**
+ * Where a front-facing speaker's mouth may be, as fractions of the frame:
+ * the wide lower middle first, then tighter boxes. A wide box also catches
+ * head and shoulder motion, which drowns the lips; the surest box wins.
+ */
+export const MOUTH_BOXES:readonly Box[]=[{x:0.3,y:0.45,w:0.4,h:0.35},{x:0.4,y:0.45,w:0.2,h:0.15},{x:0.4,y:0.55,w:0.2,h:0.15},{x:0.4,y:0.65,w:0.2,h:0.15}];
+
+async function mouthMotion(path:string,b:Box,t:string,signal?:AbortSignal):Promise<number[]> {
+  const vf=`crop=iw*${b.w}:ih*${b.h}:iw*${b.x}:ih*${b.y},scale=160:-2,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-`;
+  const p=Bun.spawn([ffmpegPath(),'-hide_banner','-nostdin','-v','error','-t',t,'-i',path,'-map','0:v:0','-vf',vf,'-f','null','-'],{stdout:'pipe',stderr:'pipe',signal});
+  const [out,err,code]=await Promise.all([new Response(p.stdout).text(),new Response(p.stderr).text(),p.exited]);
+  if(code)throw new Error(`ffmpeg motion ${path}: ${err.slice(-300)}`);
+  return [...out.matchAll(/YAVG=([\d.]+)/g)].map(m=>Number(m[1]));
 }
 
 /**
  * Measure a video's A/V offset over its first `seconds`: frame-to-frame
- * change in a mouth box (fractions of the frame; default lower middle)
- * against sound level per frame. Local ffmpeg only.
+ * change in a mouth box (fractions of the frame; default: each of
+ * MOUTH_BOXES, the surest wins) against sound level per frame. Local ffmpeg
+ * only. Comes back unsure too, as a best guess; null only when there is too
+ * little to measure.
  */
-export async function measureAvOffset(path:string,fps:number,o:{box?:{x:number;y:number;w:number;h:number};seconds?:number;signal?:AbortSignal}={}):Promise<{offset:number;confidence:number}|null> {
-  const b=o.box??{x:0.3,y:0.45,w:0.4,h:0.35},t=String(o.seconds??60);
-  const vf=`crop=iw*${b.w}:ih*${b.h}:iw*${b.x}:ih*${b.y},scale=160:-2,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-`;
-  const p=Bun.spawn([ffmpegPath(),'-hide_banner','-nostdin','-v','error','-t',t,'-i',path,'-map','0:v:0','-vf',vf,'-f','null','-'],{stdout:'pipe',stderr:'pipe',signal:o.signal});
-  const [out,err,code]=await Promise.all([new Response(p.stdout).text(),new Response(p.stderr).text(),p.exited]);
-  if(code)throw new Error(`ffmpeg motion ${path}: ${err.slice(-300)}`);
-  const motion=[...out.matchAll(/YAVG=([\d.]+)/g)].map(m=>Number(m[1]));
+export async function measureAvOffset(path:string,fps:number,o:{box?:Box;seconds?:number;signal?:AbortSignal}={}):Promise<(AvOffset&{box:Box})|null> {
+  const t=String(o.seconds??60);
   const pcm=await decodeMono(path,{seconds:Number(t),signal:o.signal});
-  const loud=activityLevels(pcm,SYNC_RATE,1/fps).slice(0,motion.length);
-  return motion.length>fps*5?avOffsetFrom(motion.slice(0,loud.length),loud,fps):null;
+  const loud=activityLevels(pcm,SYNC_RATE,1/fps);
+  let best:(AvOffset&{box:Box})|null=null;
+  for(const box of o.box?[o.box]:MOUTH_BOXES) {
+    const motion=await mouthMotion(path,box,t,o.signal);
+    const r=motion.length>fps*5?avOffsetScore(motion,loud,fps):null;
+    if(r&&(!best||r.confidence>best.confidence))best={...r,box};
+  }
+  return best;
 }

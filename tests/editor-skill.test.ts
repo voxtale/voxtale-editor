@@ -35,14 +35,25 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
+describe('skill v38',()=>{
+  test('is the active editor skill: v37 plus full captions, trim, the unsure A/V reply and the loudness landing',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(38);
+    const v37=promptTextVersion(AGENT_SKILL_PROMPT_ID,37),v38=promptText(AGENT_SKILL_PROMPT_ID);
+    expect(v38).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,38));
+    for(const s of ['`all: true`','`trim`','`id:word`','strip of mouth frames','within 0.5 LU']) {
+      expect(v37).not.toContain(s);
+      expect(v38).toContain(s);
+    }
+    expect(v38).toContain(PAIRED_MIC_SKILL_TEXT);
+  });
+});
+
 describe('skill v37',()=>{
-  test('is the active editor skill: v36 plus the camera and separate mic note',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(37);
-    expect(promptText(AGENT_SKILL_PROMPT_ID)).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,37));
-    const v36=promptTextVersion(AGENT_SKILL_PROMPT_ID,36);
+  test('v36 plus the camera and separate mic note',()=>{
+    const v36=promptTextVersion(AGENT_SKILL_PROMPT_ID,36),v37=promptTextVersion(AGENT_SKILL_PROMPT_ID,37);
     expect(v36).not.toContain(PAIRED_MIC_SKILL_TEXT);
-    expect(promptText(AGENT_SKILL_PROMPT_ID)).toContain(PAIRED_MIC_SKILL_TEXT);
-    expect(promptText(AGENT_SKILL_PROMPT_ID).replace(PAIRED_MIC_SKILL_TEXT+'\n','')).toBe(v36);
+    expect(v37).toContain(PAIRED_MIC_SKILL_TEXT);
+    expect(v37.replace(PAIRED_MIC_SKILL_TEXT+'\n','')).toBe(v36);
   });
 });
 

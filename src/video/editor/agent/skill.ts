@@ -1221,6 +1221,24 @@ const MERGE_V37:[old:string,text:string][]=[
 ${PAIRED_MIC_SKILL_TEXT}
 `],
 ];
+/** v38: full captions on ask, transcript id marks and segment trim for run-together words, the unsure A/V reply, the loudness landing. */
+const MERGE_V38:[old:string,text:string][]=[
+  [`Captions are for emphasis, not a transcript. Caption:`,`Captions are for emphasis, not a transcript, unless the creator asks for
+full captions: then \`set_captions\` with \`all: true\` captions every word in
+the cut and follows recuts (same look and place). Otherwise caption:`],
+  [`edge (80 ms lead, 140 ms tail at normal pace) and never cuts inside a word.`,`edge (80 ms lead, 140 ms tail at normal pace) and never cuts inside a word.
+  Transcript lines read \`[first-last start-end] text\`; \`id:word\` marks a
+  line's last word and every tenth, so count from the nearest mark.
+- Words said with no gap between them ("every every"): the cut lands at the
+  quietest point, and check_cut says when that clips a word. Give the
+  segment \`trim\` (\`{in: 0.04}\` seconds moves its start that much later,
+  \`{out: -0.04}\` its end earlier), or cut a word later; then listen.`],
+  [`that clip, then \`watch_cut\` a talking moment.`,`that clip, then \`watch_cut\` a talking moment. When the match is weak it
+  sets nothing and returns its best guess with a strip of mouth frames: look
+  at the strip, then set \`offset\` yourself or leave it.`],
+  [`effects against it. The render measures the delivered file.`,`effects against it. The render lands within 0.5 LU of the target and
+measures the delivered file; tell the creator if it reports a miss.`],
+];
 const SKILL_V34=withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34);
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),37:withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37)});
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),37:withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),38:withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38)});

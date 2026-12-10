@@ -177,7 +177,7 @@ async function loadClip(a:At,id:string,path:string,role:Role,log:Log,o:{proxy?:b
   if(role==='a-roll'&&kind==='video'&&info.audio&&words.length&&avCheckOn(o.avCheck)) {
     const rate=fps(info.rate),f=rate.num/rate.den;
     const m=await measureAvOffset(proxy??path,f,{seconds:30}).catch(()=>null);
-    const say=avOffsetNote(id,m,f);
+    const say=avOffsetNote(id,m?.sure?m:null,f);
     if(say)log(say);
   }
   // Music: its beat, so joins and shots can land on it.

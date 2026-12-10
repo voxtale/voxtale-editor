@@ -45,7 +45,9 @@ export interface Job {id:string;name:string;clips:JobClip[];style:EditStyle;targ
  * `teaser`: a cold open; its words may play again later in the cut.
  * `transition`: into this segment from the one before (none = a hard cut).
  */
-export interface WordSegment {clip:string;from:number;to:number;note?:string;pace?:Pace;hold?:number;teaser?:boolean;transition?:SegmentTransition;audioLead?:number;audioLag?:number;fade?:Fade;clean?:CleanByLevel}
+export interface WordSegment {clip:string;from:number;to:number;note?:string;pace?:Pace;hold?:number;teaser?:boolean;transition?:SegmentTransition;audioLead?:number;audioLag?:number;fade?:Fade;clean?:CleanByLevel;
+  /** Seconds to move the segment's start (positive: later) and end (negative: earlier), past where words put them: a cut inside a word run with no gap. */
+  trim?:{in?:number;out?:number}}
 /**
  * Clean by level: inside the segment, pauses come down to `pause` seconds and hesitations (um, uh) go, each cut set on the
  * clip's measured sound (findCuts). Without levels for the clip, the segment cuts by words as usual.
@@ -145,7 +147,9 @@ export interface TextPlacement {id:string;template:TextItem['template'];text:str
   variants?:TextVariant[]}
 export interface TextVariant {template?:TextItem['template'];text:string;subtext?:string;position?:TextItem['position']}
 /** Everything the agent placed over the cut. */
-export interface Overlays {wordFixes?:WordFix[];graphics?:GraphicPlacement[];captions?:CaptionSpan[];broll?:BrollPlacement[];text?:TextPlacement[];chapters?:ChapterPlacement[];music?:MusicPlacement;
+export interface Overlays {wordFixes?:WordFix[];graphics?:GraphicPlacement[];captions?:CaptionSpan[];
+  /** Full captions: every word of every talk clip the cut keeps, in place of `captions`. */
+  captionsAll?:boolean;broll?:BrollPlacement[];text?:TextPlacement[];chapters?:ChapterPlacement[];music?:MusicPlacement;
   /** Lines to punch in on. Given (even empty), only these zoom; absent, jump cuts alternate as in core. */
   zooms?:CaptionSpan[];
   /** Sound effects the agent placed. Given (even empty), only these play; absent, code places them as core does. */
@@ -288,7 +292,9 @@ export function packTranscript(c:JobClip,gap=0.5,stressed?:Set<number>):string {
   const flush=()=>{
     if(!cur.length)return;
     const a=cur[0]!,b=cur.at(-1)!;
-    lines.push(`[${a.id}-${b.id} ${a.start.toFixed(2)}-${b.end.toFixed(2)}] ${cur.map(w=>stressed?.has(w.id)?`*${w.text}*`:w.text).join(' ')}`);
+    // id:word on the line's last word and every tenth id, so no one counts words to find an edge.
+    const said=(w:Word)=>{const t=stressed?.has(w.id)?`*${w.text}*`:w.text;return w!==a&&(w===b||w.id%10===0)?`${w.id}:${t}`:t;};
+    lines.push(`[${a.id}-${b.id} ${a.start.toFixed(2)}-${b.end.toFixed(2)}] ${cur.map(said).join(' ')}`);
     cur=[];
   };
   let prev:Word|undefined;
@@ -375,13 +381,18 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
       const between=(a:number,b:number)=>lv&&b>a?quietest(lv,a,b):(a+b)/2;
       const lead0=Math.min(lead,quietFrom!==undefined?Math.max(0,heardIn-(heardIn-quietFrom<2*lead?between(quietFrom,heardIn):(quietFrom+heardIn)/2)):lead);
       const clearIn=o.quiet?o.quiet(c.ref.id,heardIn,'in',quietFrom??0):0;
-      const inS=outward(Math.max(0,clearIn,heardIn-lead0),'in',heardIn,Math.max(quietFrom??0,clearIn),fps);
+      const inW=outward(Math.max(0,clearIn,heardIn-lead0),'in',heardIn,Math.max(quietFrom??0,clearIn),fps);
       // A held beat keeps the pause that follows the line, as far as the source has one.
       const held=s.hold&&r===runs.length-1?Math.max(0,Math.min(s.hold,(after?after.start:c.ref.duration)-heardOut-HOLD_GUARD)):0;
       const tail0=Math.min(tail,quietTo!==undefined?Math.max(0,(quietTo-heardOut<2*tail?between(heardOut,quietTo):(heardOut+quietTo)/2)-heardOut):tail);
       const clearOut=o.quiet?o.quiet(c.ref.id,heardOut,'out',Math.min(c.ref.duration,quietTo??c.ref.duration)):c.ref.duration;
-      const outS=outward(Math.min(c.ref.duration,heardOut+Math.max(held,Math.min(tail0,clearOut-heardOut))),'out',heardOut,
+      const outW=outward(Math.min(c.ref.duration,heardOut+Math.max(held,Math.min(tail0,clearOut-heardOut))),'out',heardOut,
         Math.min(quietTo??c.ref.duration,c.ref.duration,held>0?c.ref.duration:clearOut),fps);
+      // A trim moves the segment's own outer edges by hand (a cut inside a word run), to the nearest frame, one frame kept at least.
+      const frame=fps.den/fps.num;
+      const inS=r===0&&s.trim?.in?Math.max(0,snap(inW+s.trim.in,fps)):inW;
+      const outS=r===runs.length-1&&s.trim?.out?Math.min(c.ref.duration,snap(outW+s.trim.out,fps)):outW;
+      if(outS-inS<frame-1e-6)throw new Error(`segment ${k+1}: trim leaves nothing of ${c.ref.id} words ${first.id}-${last.id}`);
       return {id:`a-${c.ref.id}-${first.id}-${last.id}-${k}`,clipId:c.ref.id,in:inS,out:outS,start:0,end:0,
         owner:'agent' as const,stage:'agent',status:'applied' as const,gainDb:0,
         reason:((r?'(pause trimmed) ':'')+(held>tail?'(held beat) ':'')+(s.note??'kept')).slice(0,300),
@@ -419,7 +430,8 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
   // Music with a firm pulse: picture changes (graphics, text, footage) start on its beats.
   // Speech joins never move to the beat: they follow the words (a cut on a beat that clips a breath reads worse).
   const grid=beatGrid(doc,planAudio(doc,musicCues(job,doc,o.music)).music,{firm:true});
-  const words:SourceWord[]=(o.captions??[]).flatMap(s=>{
+  // Full captions: every word; buildCaptions keeps those the cut does, so they follow recuts.
+  const words:SourceWord[]=o.captionsAll?job.clips.flatMap(c=>c.words.map(w=>({clipId:c.ref.id,id:w.id,text:w.text,start:w.start,end:w.end}))):(o.captions??[]).flatMap(s=>{
     const c=clipOf(job,s.clip);
     return c.words.slice(wordIndex(c,s.from),wordIndex(c,s.to)+1).map(w=>({clipId:c.ref.id,id:w.id,text:w.text,start:w.start,end:w.end}));
   });
@@ -823,7 +835,9 @@ export function checkCut(job:Job,doc:EditDoc,segments:Segment[],graphicCount=0,e
       return `[shot ${c.ref.id} ${a.toFixed(1)}-${z.toFixed(1)}s, ${sound}${words}]`;
     }
     const c=clipOf(job,s.clip),i=wordIndex(c,s.from),j=wordIndex(c,s.to);
-    return side==='head'?c.words.slice(i,Math.min(j+1,i+5)).map(w=>w.text).join(' ')+'…':'…'+c.words.slice(Math.max(i,j-4),j+1).map(w=>w.text).join(' ');
+    // The edge word carries its id: which word the segment starts or ends on, without counting.
+    const w=c.words;
+    return side==='head'?[`${w[i]!.id}:${w[i]!.text}`,...w.slice(i+1,Math.min(j+1,i+5)).map(x=>x.text)].join(' ')+'…':'…'+[...w.slice(Math.max(i,j-4),j).map(x=>x.text),`${w[j]!.id}:${w[j]!.text}`].join(' ');
   };
   const joins=segments.slice(1).map((s,k)=>{
     const p=segments[k]!;
