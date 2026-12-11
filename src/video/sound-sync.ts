@@ -172,16 +172,27 @@ async function mouthMotion(path:string,b:Box,t:string,signal?:AbortSignal):Promi
 }
 
 /**
+ * How much the sound rises into each frame (dB up from the frame before, 0
+ * when it falls): word onsets, where the lips open. Mouth motion is a change
+ * per frame, so it is matched against a change in sound, not the level: lips
+ * move most as a word starts, while the level stays up through the word, and
+ * that pull read the offset 120-200 ms too early on Dec 10/11 talking heads.
+ */
+export function loudRise(levels:readonly number[]):number[] {
+  return levels.map((x,i)=>i?Math.max(0,x-levels[i-1]!):0);
+}
+
+/**
  * Measure a video's A/V offset over its first `seconds`: frame-to-frame
  * change in a mouth box (fractions of the frame; default: each of
- * MOUTH_BOXES, the surest wins) against sound level per frame. Local ffmpeg
- * only. Comes back unsure too, as a best guess; null only when there is too
- * little to measure.
+ * MOUTH_BOXES, the surest wins) against the rise in sound per frame
+ * (loudRise). Local ffmpeg only. Comes back unsure too, as a best guess; null
+ * only when there is too little to measure.
  */
 export async function measureAvOffset(path:string,fps:number,o:{box?:Box;seconds?:number;signal?:AbortSignal}={}):Promise<(AvOffset&{box:Box})|null> {
   const t=String(o.seconds??60);
   const pcm=await decodeMono(path,{seconds:Number(t),signal:o.signal});
-  const loud=activityLevels(pcm,SYNC_RATE,1/fps);
+  const loud=loudRise(activityLevels(pcm,SYNC_RATE,1/fps));
   let best:(AvOffset&{box:Box})|null=null;
   for(const box of o.box?[o.box]:MOUTH_BOXES) {
     const motion=await mouthMotion(path,box,t,o.signal);

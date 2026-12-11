@@ -361,6 +361,9 @@ const GAP_REACH=0.15;
  * to do. No gap: the words run together (a stutter, fast speech), so the cut
  * already sits as well as words allow and a segment trim moves it inside the word.
  */
+/** How far into run-together words a trim cuts (s): one value, so applying it again changes nothing. */
+const INSIDE=0.04;
+
 export function gapNote(v:Voice,t:number,floor:number,side:'in'|'out',trimmed=0):string {
   const a=at(Math.max(0,t-GAP_REACH)),b=Math.min(v.db.length,at(t+GAP_REACH));
   let best=a;
@@ -371,7 +374,11 @@ export function gapNote(v:Voice,t:number,floor:number,side:'in'|'out',trimmed=0)
   const full=(d:number)=>+(trimmed+d).toFixed(2),set=trimmed?` (replaces the trim ${field}: ${trimmed} already set; counted from the word edge)`:'';
   if(quiet<=GAP_DB&&Math.abs(move)>=VOICE_STEP)return `${word} is clipped; a gap in the sound (${quiet} dB over the room) sits ${Math.round(Math.abs(move)*1000)}ms ${move>0?'later':'earlier'}: set trim {${field}: ${full(move)}} on this segment to cut there${set}`;
   if(quiet<=GAP_DB)return `${word} is clipped, though a gap sits at the cut: listen in watch_cut before changing it`;
-  return `no gap in the sound within ${GAP_REACH*1000}ms either side (quietest ${quiet} dB over the room): the words run together (a stutter or fast speech), and the cut sits at the quietest point between them. Listen in watch_cut; to cut inside the word, set trim {${field}: ${full(side==='in'?0.04:-0.04)}} (seconds) on this segment${set}, or cut a word ${side==='in'?'later':'earlier'}`;
+  // No gap: the one trim worth trying is a fixed INSIDE from the word edge, never a step past the trim
+  // already set (that grew -0.04, -0.08, -0.12 on each check and never settled).
+  const head=`no gap in the sound within ${GAP_REACH*1000}ms either side (quietest ${quiet} dB over the room): the words run together (a stutter or fast speech)`;
+  if(side==='in'?trimmed>=INSIDE-1e-6:trimmed<=-INSIDE+1e-6)return `${head}, and the trim {${field}: ${trimmed}} already set cuts inside the word as far as a trim helps: keep it and listen in watch_cut, or cut a word ${side==='in'?'later':'earlier'}`;
+  return `${head}, and the cut sits at the quietest point between them. Listen in watch_cut; to cut inside the word, set trim {${field}: ${side==='in'?INSIDE:-INSIDE}} (seconds) on this segment${set}, or cut a word ${side==='in'?'later':'earlier'}`;
 }
 
 /** What a viewer hears go wrong across one join; empty when it sounds clean. */

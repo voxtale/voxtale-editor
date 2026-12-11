@@ -13,7 +13,7 @@ import type {FrameHost} from '../src/video/editor/agent/frames';
 import {findWordsText,heardWords,timelineText} from '../src/video/editor/agent/timeline-text';
 import {mcpHandler,type Rpc} from '../src/video/editor/agent/mcp-protocol';
 import {localEditorServer} from '../src/video/editor/local-mcp/server';
-import {newVersion,readVersions,restoreVersion,trashScratch,trashVersions,versionsText} from '../src/video/editor/local-mcp/versions';
+import {newVersion,readVersions,recordRender,renderName,restoreVersion,trashScratch,trashVersions,versionsText} from '../src/video/editor/local-mcp/versions';
 
 const ref=(id:string,role:'a-roll'|'b-roll')=>clipRefSchema.parse({id,hash:createHash('sha256').update(id).digest('hex'),name:`${id}.mov`,kind:'video',role,roleSource:'creator',
   duration:30,fps:{num:30,den:1},width:1920,height:1080,hasAudio:true});
@@ -153,6 +153,18 @@ describe('edit versions',()=>{
     expect(i.current).toBe(2);
     expect(existsSync(join(d,'versions','v2'))).toBe(false);
     expect(versionsText(i)).toMatch(/^v1  \S+ \S+\nv2  working  again$/);
+  });
+  it('each version renders to its own file, and versions lists each render',async()=>{
+    const d=await scratch();
+    await at(d,'long cut');
+    expect(await renderName(d)).toBe('final-v1.mp4');
+    await recordRender(d,'/f/final-v1.mp4',new Date('2026-12-11T10:00:00Z'));
+    await newVersion(d,'short 9:16',new Date('2026-12-11T10:05:00Z'));
+    expect(await renderName(d)).toBe('final-v2.mp4');
+    await writeFile(join(d,'edit.json'),'short cut');
+    await recordRender(d,'/f/final-v2.mp4',new Date('2026-12-11T10:20:00Z'));
+    await recordRender(d,'/f/final-v2.mp4',new Date('2026-12-11T10:30:00Z'));
+    expect(versionsText(await readVersions(d))).toBe('v1  2026-12-11 10:05\n    rendered /f/final-v1.mp4  2026-12-11 10:00\nv2  working  short 9:16\n    rendered /f/final-v2.mp4  2026-12-11 10:30');
   });
   it('the local MCP lists the version tools',async()=>{
     const answer=mcpHandler(localEditorServer({folder:await scratch(),graphics:false},()=>()=>{}));

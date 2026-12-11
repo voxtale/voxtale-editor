@@ -183,8 +183,9 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
           return {path:f.path,role,voice,synced,...(f.mic?{mic:f.mic}:{})} satisfies OpenFile;});
         // No style given: the nearest voxtale-editor.json at or above the footage folder names the channel's style.
         const pointer=style?undefined:await findPointer(a.folder);
-        if(pointer)log(`style ${pointer.style} from ${pointer.file}`);
         const named=style??pointer?.style;
+        // Say which style the brief follows and why: a style nobody chose still sets its pace numbers.
+        log(`style ${named??'calm-explainer'}: ${style?'passed to open':pointer?`from ${pointer.file}`:'the default (no style passed, no voxtale-editor.json at or above the folder); open again with style, or use_style, to change it'}`);
         const styled=named&&!isPreset(named)?await useStyle(await root(),named,usage):undefined;
         // Opening again starts over: the edit there stays as a version.
         if(hasEdit(a)){const v=await newVersion(a.dir,'open started over');log(`the edit before this open is kept as v${v.same?v.frozen.at(-1)!.n:v.current-1} (versions, restore_version)`);}
@@ -203,7 +204,7 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
         return {text:`Resumed ${a.folder}\nclips:\n${clipLines(ws)}\n${ws.doc?`cut: ${Math.max(0,...ws.doc.tracks['a-roll'].map(x=>x.end)).toFixed(1)}s, ${ws.segments.length} segments`:'no cut yet'}${await missing()}\n\n${brief(ws)}`};
       }},
 
-    {name:'render',description:'Render the edit to an MP4 (default <folder>/final.mp4). Takes about as long as the video, or longer. width, height and fps set the delivered file when a brief asks for one (default: the cut\'s own canvas and rate); the cut is scaled whole into that frame, letterboxed or pillarboxed (fit contain, the default), never cropped unless fit is cover. The result reports the file\'s actual size, frame rate and length. Then look at it with sheet.',
+    {name:'render',description:'Render the edit to an MP4 (default <folder>/final-v<working version>.mp4, so each version keeps its own video; versions lists each render). Takes about as long as the video, or longer. width, height and fps set the delivered file when a brief asks for one (default: the cut\'s own canvas and rate); the cut is scaled whole into that frame, letterboxed or pillarboxed (fit contain, the default), never cropped unless fit is cover. The result reports the file\'s actual size, frame rate and length. Then look at it with sheet.',
       input:{out:z.string().optional().describe('output file, absolute or relative to the folder'),
         width:z.number().int().min(320).max(7680).optional().describe('delivered width, px (even)'),
         height:z.number().int().min(240).max(4320).optional().describe('delivered height, px (even)'),
@@ -242,7 +243,7 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
       }},
 
     {name:'sheet',description:'16 frames of a rendered video in one picture, to check what the viewer sees: black frames, captions over faces, footage that misses the words.',
-      input:{video:z.string().optional().describe('default <folder>/final.mp4')},
+      input:{video:z.string().optional().describe('default: the last render')},
       run:async({video})=>{
         const {a,ws}=current();
         const s=await sheetOf(a,video,ws);

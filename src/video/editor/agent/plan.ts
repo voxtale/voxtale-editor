@@ -108,7 +108,7 @@ export function taskPrompt(job:Job,graphics:boolean,kept=false):string {
     `Edit this footage into one video.`,
     `Clips: ${speakers.length?'':'none speak; place footage with set_cut shot segments.'}${speakers.map(c=>`${c.ref.id} "${c.ref.name}" ${c.ref.duration.toFixed(1)}s ${c.ref.width}x${c.ref.height}`).join('; ')}.`,
     job.targetSeconds?`Target length: ${job.targetSeconds}s (85-115% is fine).`:`No target length: cut everything that does not earn its place.`,
-    `Style "${job.style.id}": about ${p.targetCutsPerMinute} cuts/min, pauses over ${p.maxPauseSeconds}s trimmed, shots at least ${p.minShotSeconds}s.`,
+    `Style "${job.style.id}": about ${p.targetCutsPerMinute} cuts/min (picture changes: another clip, b-roll, a graphic or a zoom; joins that drop retakes or pauses inside one take do not count), pauses over ${p.maxPauseSeconds}s trimmed, shots at least ${p.minShotSeconds}s.`,
     ...(paceIsDefault(job.pace)?[]:[`Pace set for this edit (set_pace; it wins over the style's numbers):\n${paceText(job.style.pace,job.pace)}`]),
     ...(job.styleUse?.lines??[]),
     p.captions==='off'?`Captions: off for this style.`:`Captions: on, but only for the spans you set with set_captions (all:true for full captions, when the creator asks).${kept?' The creator chose their look: do not pass look.':' Pick their look too.'}`,

@@ -20,7 +20,9 @@ export const SCRATCH_DIRS=['preview','views'] as const;
 
 export interface VersionMeta {n:number;at:string;note?:string;
   /** Restored from this version. */
-  from?:number}
+  from?:number;
+  /** Videos rendered from this version, oldest first. */
+  renders?:{file:string;at:string}[]}
 export interface VersionIndex {
   /** The working version's number (the files in .edit/). */
   current:number;
@@ -122,6 +124,17 @@ export async function keepBefore(edit:string,files:EditFiles,note:string,now=new
   return next;
 }
 
+/** The working version's default render: final-v<n>.mp4, so each version's video keeps its own name. */
+export async function renderName(edit:string):Promise<string> {
+  return `final-v${(await readVersions(edit)).current}.mp4`;
+}
+
+/** Note a render on the working version, so versions lists it (a file rendered again moves to the end). */
+export async function recordRender(edit:string,file:string,now=new Date()):Promise<void> {
+  const i=await readVersions(edit),w=i.working??{};
+  await writeIndex(edit,{...i,working:{...w,renders:[...(w.renders??[]).filter(r=>r.file!==file),{file,at:now.toISOString()}]}});
+}
+
 /** Make an old version the working one again, as the next number; the working edit is frozen first. */
 export async function restoreVersion(edit:string,n:number,note?:string,now=new Date()):Promise<VersionIndex> {
   const before=await readVersions(edit);
@@ -185,7 +198,9 @@ export async function trashScratch(edit:string,paths:string[]|'all',trash:Trash=
 
 /** The versions, one per line, newest last. */
 export function versionsText(i:VersionIndex):string {
-  const line=(v:VersionMeta)=>`v${v.n}  ${v.at.slice(0,16).replace('T',' ')}${v.from?`  restored from v${v.from}`:''}${v.note?`  ${v.note}`:''}`;
-  return [...i.frozen.map(line),`v${i.current}  working${i.working?.from?`  restored from v${i.working.from}`:''}${i.working?.note?`  ${i.working.note}`:''}`,
+  const when=(at:string)=>at.slice(0,16).replace('T',' ');
+  const renders=(v?:Pick<VersionMeta,'renders'>)=>(v?.renders??[]).map(r=>`\n    rendered ${r.file}  ${when(r.at)}`).join('');
+  const line=(v:VersionMeta)=>`v${v.n}  ${when(v.at)}${v.from?`  restored from v${v.from}`:''}${v.note?`  ${v.note}`:''}${renders(v)}`;
+  return [...i.frozen.map(line),`v${i.current}  working${i.working?.from?`  restored from v${i.working.from}`:''}${i.working?.note?`  ${i.working.note}`:''}${renders(i.working)}`,
     ...(i.trashed?.length?[`in the Trash: ${i.trashed.map(n=>`v${n}`).join(', ')}`]:[])].join('\n');
 }

@@ -157,8 +157,22 @@ describe('sound across a join',()=>{
     expect(m).not.toBeNull();
     expect(Math.abs(Number(m![1]))).toBeLessThan(0.03);
     expect(note).toContain('replaces the trim in: 0.1 already set');
+  });
+  test('words run together: applying the trim hint twice settles (no -0.04, -0.08, -0.12 drift)',()=>{
     const sv=voice(4,t=>t>=1&&t<1.9?{db:TALK,f0:120}:{db:ROOM});
-    expect(joinSound({voice:sv,t:0.8,ends:true},{voice:sv,t:1.34,trim:0.04}).join('\n')).toContain('trim {in: 0.08}');
+    const hint=(n:string)=>{const m=/set trim \{(?:in|out): (-?[\d.]+)\}/.exec(n);return m?Number(m[1]):undefined;};
+    // Outgoing edge inside run-together speech ("true. | we"); the edge moves with the trim, as buildCut makes it.
+    const edge=1.6,inc={voice:v,t:words[5]!.start-0.2};
+    let trim=hint(joinSound({voice:sv,t:edge,ends:true},inc).join('\n'))!;
+    expect(trim).toBe(-0.04);
+    for(let k=0;k<2;k++) {
+      const again=joinSound({voice:sv,t:edge+trim,trim,ends:true},inc).join('\n');
+      expect(again).toContain('already set cuts inside the word');
+      trim=hint(again)??trim;
+      expect(trim).toBe(-0.04);
+    }
+    // Incoming side: the same, sign flipped.
+    expect(joinSound({voice:v,t:words[1]!.end+0.2,ends:true},{voice:sv,t:1.34,trim:0.04}).join('\n')).toContain('trim {in: 0.04} already set');
   });
 });
 

@@ -35,11 +35,23 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
+describe('skill v41',()=>{
+  test('is the active editor skill: v40 plus finish ends one version, shorts at tight zoom pace, optional jump cuts',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(41);
+    const v40=promptTextVersion(AGENT_SKILL_PROMPT_ID,40),v41=promptText(AGENT_SKILL_PROMPT_ID);
+    expect(v41).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,41));
+    for(const s of ['That ends this version','in a tall cut of 60 s or less','a jump cut left wide is fine']) {
+      expect(v40).not.toContain(s);
+      expect(v41).toContain(s);
+    }
+    expect(v40).toContain('Then stop.');
+    expect(v41).not.toContain('Then stop.');
+  });
+});
+
 describe('skill v40',()=>{
-  test('is the active editor skill: v39 plus zooms on jump cuts and finish after a watch of the changes',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(40);
-    const v39=promptTextVersion(AGENT_SKILL_PROMPT_ID,39),v40=promptText(AGENT_SKILL_PROMPT_ID);
-    expect(v40).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,40));
+  test('v39 plus zooms on jump cuts and finish after a watch of the changes',()=>{
+    const v39=promptTextVersion(AGENT_SKILL_PROMPT_ID,39),v40=promptTextVersion(AGENT_SKILL_PROMPT_ID,40);
     for(const s of ['the punch-in\nstarts on the cut','keep them over\nzooms that land mid-line','`finish` wants one full watch']) {
       expect(v39).not.toContain(s);
       expect(v40).toContain(s);

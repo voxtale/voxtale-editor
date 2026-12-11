@@ -79,16 +79,36 @@ export function unsureText(clip:string,r:{offset:number;confidence:number},fps:n
   const guess=ms<20?'in step':`sound ${ms}ms ${r.offset>0?'ahead of':'behind'} the lips (set_av_offset ${clip} offset:${r.offset})`;
   return [`${clip}: match ${r.confidence.toFixed(1)} (sure ≥ ${AV_SURE}): too weak to set on its own; left as is.`,
     `Best guess: ${guess}.`,
-    at?`Check: the strip shows the mouth over 5 frames, -2 to +2 around where "${at.word}" starts after a pause (${at.t.toFixed(2)}s). In step, the lips part on the middle frame; parting earlier means the sound is late, later means it is early (one frame = ${Math.round(1000/fps)}ms).`
+    at?`Check: the strip shows the mouth over 5 frames, -2 to +2 around where "${at.word}" starts (${at.t.toFixed(2)}s). In step, the lips part on the middle frame; parting earlier means the sound is late, later means it is early (one frame = ${Math.round(1000/fps)}ms).`
       :'Check a talking moment with watch_cut, then set offset by hand.'].join('\n');
 }
 
+/** Hums and fillers: the lips barely move, so they show nothing. */
+const HUM=/^(h?m+|h?mm+|u+h*m*|u+m+|e+r+m*|a+h+|o+h+|hmm+|mhm|uh-?huh|hm+)$/i;
+/** Lips shut then burst open (b, p, m): the sharpest onset on the mouth. A wide-open vowel is next best. */
+const SHUT=/^[bpm]/i,OPEN=/^[ao]/i;
+
 /**
- * Five frames of the mouth, -2 to +2 around a word that starts after a pause
+ * The word to check lip sync on: one that starts after a pause (the lips
+ * part there), never a hum or filler, best one that opens the lips (b, p, m
+ * or an open vowel). A word of 3+ letters beats a short one. Null on no words.
+ */
+export function stripWord<W extends {text:string;start:number;end:number}>(words:readonly W[],fps:number):W|null {
+  const bare=(w:W)=>w.text.replace(/[^\p{L}'-]/gu,'');
+  const ok=words.filter(x=>x.start>2/fps&&bare(x)&&!HUM.test(bare(x)));
+  const gap=(x:W)=>{const i=words.indexOf(x);return x.start-(i?words[i-1]!.end:0);};
+  const score=(x:W)=>(gap(x)>=0.4?4:0)+(SHUT.test(bare(x))?3:OPEN.test(bare(x))?2:0)+(bare(x).length>=3?1:0);
+  let best:W|null=null;
+  for(const x of ok)if(!best||score(x)>score(best))best=x;
+  return best;
+}
+
+/**
+ * Five frames of the mouth, -2 to +2 around the stripWord onset
  * (the lips part there), side by side: the eye check for an unsure A/V match.
  */
 export async function onsetStrip(dir:string,path:string,words:readonly {text:string;start:number;end:number}[],fps:number,box:{x:number;y:number;w:number;h:number}):Promise<{data:Uint8Array;at:{word:string;t:number}}|null> {
-  const w=words.find((x,i)=>x.start-(i?words[i-1]!.end:0)>=0.4&&x.start>2/fps)??words.find(x=>x.start>2/fps);
+  const w=stripWord(words,fps);
   if(!w)return null;
   // The mouth box with room around it: twice as wide, three times as tall, kept in frame.
   const cw=Math.min(1,box.w*2),ch=Math.min(1,box.h*3),cx=Math.min(1-cw,Math.max(0,box.x+box.w/2-cw/2)),cy=Math.min(1-ch,Math.max(0,box.y+box.h/2-ch/2));

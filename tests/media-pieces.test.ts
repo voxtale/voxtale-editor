@@ -1,6 +1,6 @@
 import {describe,expect,test} from 'bun:test';
-import {activityLevels,AV_SURE,avOffsetFrom,avOffsetScore,crossCorrelate,envelope,placeBySound} from '../src/video/sound-sync';
-import {unsureText} from '../src/video/editor/agent/media-tools';
+import {activityLevels,AV_SURE,avOffsetFrom,avOffsetScore,crossCorrelate,envelope,loudRise,placeBySound} from '../src/video/sound-sync';
+import {stripWord,unsureText} from '../src/video/editor/agent/media-tools';
 import {colorFromTags,needsProxy,profileOf} from '../src/video/footage-media';
 import {syncFromGroups} from '../src/video/editor/agent/multicam';
 
@@ -62,6 +62,27 @@ describe('sound sync', () => {
     const faint=avOffsetScore(lips,loud.map((v,i)=>0.02*v+room[(i*7)%1500]!),25)!;
     expect(faint.sure).toBe(false);
     expect(avOffsetFrom(lips,loud.map((v,i)=>0.02*v+room[(i*7)%1500]!),25)).toBeNull();
+  });
+
+  test('loudRise: lips moving at word onsets line up with the rise in sound', () => {
+    // Words of 4-12 frames with 3-10 frame pauses; the lips move hardest on each opening and the sound is 5 frames early, as on the Dec 10/11 takes (+0.2 s at 25 fps: move it later).
+    const r=noise(400,11),motion=new Array(1500).fill(0),level=new Array(1500).fill(-60);
+    let t=10;
+    for(let k=0;t<1480;k++){const len=4+Math.floor((r[k]!+0.5)*8),gap=3+Math.floor((r[k+200]!+0.5)*7);
+      motion[t]=3;motion[t+1]=1.5;for(let i=0;i<len;i++){if(t+i>=1490)break;level[t-5+i]=-20;if(i>1)motion[t+i]=0.4;}t+=len+gap;}
+    const rise=avOffsetScore(motion,loudRise(level),25)!;
+    expect(rise.offset).toBeCloseTo(0.2,3);
+    expect(rise.sure).toBe(true);
+    expect(loudRise([-60,-20,-20,-40])).toEqual([0,40,0,0]);
+  });
+
+  test('stripWord: skips hums and fillers, takes a b/p/m word after a pause', () => {
+    const w=(text:string,start:number,end=start+0.3)=>({text,start,end});
+    // The Dec 11 take: hums, "check check", then "Blue." after a pause.
+    const words=[w('Hmm.',1.5),w('Hmm.',3),w('Check,',5),w('check.',5.35),w('Okay.',8.8),w('Blue.',11.2),w('Sometimes',12.6),w('it',12.95)];
+    expect(stripWord(words,25)?.text).toBe('Blue.');
+    expect(stripWord([w('Um,',1),w('uh',2),w('mm',3),w('so',3.35)],25)?.text).toBe('so');
+    expect(stripWord([w('Hmm.',1)],25)).toBeNull();
   });
 
   test('unsureText: says it set nothing, gives the guess as a call and how to read the strip', () => {

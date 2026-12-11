@@ -31,6 +31,7 @@ import {localFrames,type FrameHost,type HtmlRenderer} from '../agent/frames';
 import {ff} from '../agent/look';
 import {jobTools,newJob,newWorkspace,styleFor,understandClips} from '../agent/session';
 import {AGENT_EDIT,markWatched,matchLevels,save,type Workspace} from '../agent/tools';
+import {recordRender,renderName} from './versions';
 
 const FFPROBE=ffprobePath();
 
@@ -514,7 +515,7 @@ export async function renderProject(a:At,p:Project,ws:Workspace,o:{out?:string;f
   if(watched)markWatched(ws);
   else if(unseen)ws.unseen=unseen;
   await keepProject(a,p,ws);
-  const file=resolve(a.folder,o.out??'final.mp4');
+  const file=resolve(a.folder,o.out??await renderName(a.dir));
   await mkdir(dirname(file),{recursive:true});
   const t0=Date.now();
   const graphics=Object.fromEntries(Object.entries(ws.graphics).filter(([,g])=>existsSync(g.webm)).map(([id,g])=>[id,g.webm]));
@@ -525,6 +526,7 @@ export async function renderProject(a:At,p:Project,ws:Workspace,o:{out?:string;f
   const doc=ws.doc;
   const unmasked=r.skipped.filter(x=>x.reason==='subject-mask-missing').map(x=>x.itemId);
   ws.rendered={file,edits:ws.edits??0};
+  await recordRender(a.dir,file);
   return {file,seconds,skipped:r.skipped.filter(x=>x.reason==='graphic-not-ready').map(x=>x.itemId),unmasked:unmasked.length?[...unmasked,...why]:[],actual:{width:i.width??0,height:i.height??0,fps:n&&d?n/d:0,duration:i.duration},
     loudness:r.loudness?loudnessReport(r.loudness,{lufs:doc.mix.loudnessLufs,truePeakDb:doc.mix.truePeakDb}):[],graded:r.graded??[],
     frames:r.frames,...(r.encoder?{encoder:r.encoder}:{}),...(r.copiedFrames?{copiedFrames:r.copiedFrames}:{})};
@@ -535,7 +537,8 @@ export async function renderProject(a:At,p:Project,ws:Workspace,o:{out?:string;f
  * of the render of the current cut is a watch of it: finish asks for no other.
  */
 export async function sheetOf(a:At,video?:string,ws?:Workspace):Promise<{text:string;image:string}> {
-  const file=resolve(a.folder,video??'final.mp4');
+  // Default: the last render of this edit, else the old fixed name.
+  const file=resolve(a.folder,video??ws?.rendered?.file??'final.mp4');
   if(!existsSync(file))throw new Error(`no such video: ${file} (render first)`);
   if(ws?.rendered&&ws.rendered.file===file&&ws.rendered.edits===(ws.edits??0))markWatched(ws);
   const info=await probe(file);

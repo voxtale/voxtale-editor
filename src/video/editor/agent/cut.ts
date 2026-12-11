@@ -873,7 +873,9 @@ export function checkCut(job:Job,doc:EditDoc,segments:Segment[],graphicCount=0,e
   return {
     metrics:{
       seconds:+dur.toFixed(1),target:job.targetSeconds??'none',sourceSeconds:+source.toFixed(1),
-      keptRatio:+(dur/Math.max(source,1e-6)).toFixed(2),segments:segments.length,shots:segments.length-spoken.length,pauseTrims:items.length-segments.length,cutsPerMinute:+((items.length-1)/(dur/60)).toFixed(1),
+      keptRatio:+(dur/Math.max(source,1e-6)).toFixed(2),segments:segments.length,shots:segments.length-spoken.length,pauseTrims:items.length-segments.length,joinsPerMinute:+((items.length-1)/(dur/60)).toFixed(1),
+      // The style's cuts/min counts changes of picture a viewer sees (another clip, b-roll, a graphic, a zoom), not the joins that drop retakes and pauses inside one take.
+      cutsPerMinute:+((items.filter((x,k)=>k&&x.clipId!==items[k-1]!.clipId).length+doc.tracks['b-roll'].length+doc.tracks.graphics.length+doc.tracks.zoom.length)/(dur/60)).toFixed(1),
       styleCutsPerMinute:editPace(job).cutsPerMinute,...(paceIsDefault(job.pace)?{}:{pace:job.pace!.preset+(job.pace!.sections.length?` + ${job.pace!.sections.length} section(s)`:'')}),wordsPerMinute:Math.round(kept.length/(dur/60)),
       speechShare:+(speech/dur).toFixed(2),graphics:graphicCount,broll:doc.tracks['b-roll'].length,text:doc.tracks.text.length,
       music:doc.tracks.music.length,sfx:doc.tracks.sfx.length,

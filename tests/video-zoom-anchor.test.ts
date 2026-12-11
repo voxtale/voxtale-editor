@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {WIDE,ZOOM_EVERY,ZOOM_MIN_GAP,clipRefSchema,presetKnobs,zoomAt,zoomKeysBetween,type ZoomItem} from '@voxtale/editdoc';
 
-import {buildCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
+import {buildCut,checkCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import type {FrameHost} from '../src/video/editor/agent/frames';
 import {jobTools,newWorkspace} from '../src/video/editor/agent/session';
 import {isJumpCut,jumpCuts,onCanvas,settleZooms} from '../src/video/zoom';
@@ -141,10 +141,53 @@ describe('zooms hide jump cuts',()=>{
         {clip:'c1',from:95,to:97,why:'mid two'},{clip:'c1',from:125,to:127,why:'mid three'}]});
       expect(text).toMatch(/thesis \(starts on a jump cut and hides it\)/);
       expect(text).toMatch(/mid one \(starts mid-line\)/);
-      expect(text).toContain('jump cuts inside one shot still wide:');
+      // Over budget: the jump cuts still wide are not a to-do list.
+      expect(text).toMatch(/\d+ jump cuts inside one shot still wide: the zoom budget is used, so leave them \(fine\)/);
       expect(text).toMatch(/warning: 5 zooms in \d+s is too many\. At normal pace aim for about one per 25s/);
       expect(text).toContain('drop the mid-line ones first');
       expect(text).not.toContain('zooms low');
     } finally {await rm(dir,{recursive:true,force:true});}
+  });
+  const host:FrameHost={filmstrip:async()=>new Uint8Array(),frames:async()=>[],joins:async()=>new Uint8Array(),graphic:async()=>({ok:false,report:''})};
+  const zoomsOn=async(j:Job,segments:unknown,spans:unknown)=>{
+    const dir=await mkdtemp(join(tmpdir(),'zoom-budget-'));
+    try {
+      const tools=jobTools(newWorkspace({dir,job:j,frames:host,graphics:false}));
+      const call=async(name:string,args:unknown)=>(await tools.find(t=>t.name===name)!.run(args as never)).text;
+      await call('set_cut',{segments});
+      return await call('set_zooms',{spans});
+    } finally {await rm(dir,{recursive:true,force:true});}
+  };
+  test('the jump cuts still wide are optional, capped to what the budget has room for, spread out',async()=>{
+    const text=await zoomsOn(job(),JUMPS,[{clip:'c1',from:2,to:5,why:'hook'}]);
+    // About 70 s of cut: a budget of three, one used; the two picks sit far from the zoom and each other.
+    expect(text).toContain('optional: 14 jump cuts inside one shot still wide; the zoom budget could cover 2 more, best spread: 36.3s, 68.0s.');
+    expect(text).toContain('a jump cut left wide is fine');
+  });
+  test('a short (tall, a minute or less) is judged at tight pace: one zoom per 15 s, not 25',async()=>{
+    const tall=():Job=>({...job(),clips:[{ref:{...ref,width:1080,height:1920},words}] as JobClip[]});
+    const spans=[{clip:'c1',from:2,to:5,why:'hook'},{clip:'c1',from:32,to:35,why:'thesis'}];
+    // About 27 s of cut: one zoom by the normal budget, two by a short's.
+    const wide=await zoomsOn(job(),JUMPS.slice(0,6),spans);
+    expect(wide).toMatch(/warning: 2 zooms in \d+s is too many\. At normal pace aim for about one per 25s/);
+    const short=await zoomsOn(tall(),JUMPS.slice(0,6),spans);
+    expect(short).not.toContain('warning');
+    const crowded=await zoomsOn(tall(),JUMPS.slice(0,13),[0,1,2,3,4].map(k=>({clip:'c1',from:k*30+2,to:k*30+5,why:`line ${k}`})));
+    expect(crowded).toMatch(/At short \(tall, 60s or less\): tight pace aim for about one per 15s/);
+  });
+});
+
+describe('cuts/min counts picture changes',()=>{
+  test('joins inside one take (retakes, pauses) do not count toward the style\'s cuts/min; zooms do',()=>{
+    const JUMPS=Array.from({length:16},(_,k)=>({clip:'c1',from:k*10,to:k*10+8}));
+    const plain=checkCut(job(),buildCut(job(),JUMPS,{}),JUMPS as never).metrics;
+    expect(plain.joinsPerMinute).toBeGreaterThan(10);
+    // Only the code's own push on the hook changes the picture.
+    expect(plain.cutsPerMinute).toBeLessThan((plain.joinsPerMinute as number)/4);
+    const zoomed=buildCut(job(),JUMPS,{zooms:[{clip:'c1',from:2,to:5,why:'hook'},{clip:'c1',from:62,to:65,why:'thesis'}]});
+    const m=checkCut(job(),zoomed,JUMPS as never).metrics;
+    // One clip, no footage or graphics: each zoom is one change of picture.
+    expect(m.cutsPerMinute).toBe(+(zoomed.tracks.zoom.length/((m.seconds as number)/60)).toFixed(1));
+    expect(keyLine(zoomed.tracks.zoom)).toHaveLength(2);
   });
 });

@@ -1314,6 +1314,17 @@ clip or angle reads fine without one.`],
    changed (\`start\`/\`end\`, or \`changed: true\`) is enough. It sends an
    unwatched cut back once. Code matches speech levels at finish.`],
 ];
+/** v41: finish ends one version, not the job (more outputs: next version); shorts judged at tight zoom pace; the jump cuts still wide are optional, capped to the zoom budget. */
+const MERGE_V41:[old:string,text:string][]=[
+  [`problem left open. Then stop.`,`problem left open. That ends this version; if the brief asks for more
+outputs (a short, another shape), start the next.`],
+  [`(one per
+15 s tight, fewer calm)`,`(one per
+15 s tight, and in a tall cut of 60 s or less unless the pace was set;
+fewer calm)`],
+  [`the reply lists the jump cuts still wide.`,`the reply offers the jump cuts still wide the budget has room for
+(optional: a jump cut left wide is fine).`],
+];
 const SKILL_V34=withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34);
 
-export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),37:withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),38:withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),39:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),MERGE_V39),40:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),MERGE_V39),MERGE_V40)});
+export const AGENT_SKILL_PROMPT_ID=registerPrompt('video.agent-editor',{20:SKILL_V20,21:SKILL_V21,22:SKILL_V22,23:withMechanics(SKILL_V22),24:SKILL_V24,25:SKILL_V25,26:withEdits(SKILL_V25,FINISH_TOOLS_V26),27:SKILL_V27,28:SKILL_V28,29:withEdits(SKILL_V28,MERGE_V29),30:withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),31:withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),32:withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),33:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),34:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V28,MERGE_V29),MERGE_V30),MERGE_V31),MERGE_V32),MERGE_V33),MERGE_V34),35:withEdits(SKILL_V34,MERGE_V35),36:withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),37:withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),38:withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),39:withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),MERGE_V39),40:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),MERGE_V39),MERGE_V40),41:withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(withEdits(SKILL_V34,MERGE_V35),MERGE_V36),MERGE_V37),MERGE_V38),MERGE_V39),MERGE_V40),MERGE_V41)});

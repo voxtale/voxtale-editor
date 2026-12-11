@@ -610,7 +610,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         return {text:captionsText(ws)};
       }}),
 
-    defineTool({name:'set_zooms',description:`Replace the punch-ins. Only these lines zoom in on the speaker: the few that carry the video — the thesis, a number, a punchline, a turn in the argument. A zoom is stress; on every other line it is a tic: about one per 25 s at normal pace (one per 15 s tight), and the reply warns past that. Code frames every zoom on a clip the same way (one anchor on the face), holds it steady for the line and cuts back to the same wide frame; none while a graphic is up. A zoom that starts too soon after the last (8 s of wide at normal pace) is left out. A jump cut inside one shot (same clip, the speaker barely moved) is the best place for a zoom: pick a line that starts on one and the punch-in starts on the cut, so the jump reads as a cut to a closer framing; the next such cut goes back wide. These count toward the budget, but keep them over zooms that land mid-line. The reply names the jump cuts still wide. Empty list = no zooms.`,
+    defineTool({name:'set_zooms',description:`Replace the punch-ins. Only these lines zoom in on the speaker: the few that carry the video — the thesis, a number, a punchline, a turn in the argument. A zoom is stress; on every other line it is a tic: about one per 25 s at normal pace (one per 15 s tight, and in a tall cut of 60 s or less unless set_pace set the pace), and the reply warns past that. Code frames every zoom on a clip the same way (one anchor on the face), holds it steady for the line and cuts back to the same wide frame; none while a graphic is up. A zoom that starts too soon after the last (8 s of wide at normal pace) is left out. A jump cut inside one shot (same clip, the speaker barely moved) is the best place for a zoom: pick a line that starts on one and the punch-in starts on the cut, so the jump reads as a cut to a closer framing; the next such cut goes back wide. These count toward the budget, but keep them over zooms that land mid-line. The reply offers, as optional, the jump cuts still wide that the budget has room for. Empty list = no zooms.`,
       input:{spans:z.array(z.object({
         clip:z.string(),from:z.number().int().describe('first word id (inclusive)'),to:z.number().int().describe('last word id (inclusive)'),
         why:z.string().max(120).describe('what the line stresses'),
@@ -949,7 +949,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
       const c=checkCut(ws.job,ws.doc,ws.segments,ws.doc.tracks.graphics.length);
       ws.finished={summary,problems:c.problems,...(answered.replies.length?{noteReplies:answered.replies}:{})};
       await save(ws);
-      return {text:`Finished. ${c.problems.length} open problem(s).${levelled?` Speech level matched on ${levelled} segment(s).`:''}\n${loudnessLines(ws,ws.doc!).join('\n')}\nStop now.`};
+      return {text:`Finished. ${c.problems.length} open problem(s).${levelled?` Speech level matched on ${levelled} segment(s).`:''}\n${loudnessLines(ws,ws.doc!).join('\n')}\nDone with this version. If the brief asks for more outputs (a short, another shape), start the next one now (new_version where the server has it); else the edit is done.`};
     }}));
   return tools.map(t=>withKeepNotes(ws,t));
 }
@@ -960,6 +960,9 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
  * and a warning past the pace's budget that names the mid-line zooms to drop
  * first. The pace is named as the creator sees it (calm, normal, tight).
  */
+/** A tall cut this long or shorter is a short: set_zooms judges it at tight pace. */
+export const SHORT_SECONDS=60;
+
 export function zoomsReply(ws:Workspace,spans:{why:string}[]):string {
   const doc=ws.doc!,eyesAt=(clip:string,t:number)=>ws.eyeCache?.get(eyeKey(clip,t))??undefined;
   const zs=doc.tracks.zoom.filter(z=>z.owner==='agent'&&/ on a key line/.test(z.reason??''));
@@ -969,17 +972,26 @@ export function zoomsReply(ws:Workspace,spans:{why:string}[]):string {
   const where=(z:ZoomItem)=>jumps.some(j=>near(j,z.start))?'jump':cuts.some(c=>near(c,z.start))?'cut':'mid';
   const label={jump:'starts on a jump cut and hides it',cut:'starts on a cut',mid:'starts mid-line'} as const;
   // Push back on a cut that zooms too often: a punch-in is stress, and stress on every other line is a tic.
-  const freq=editPace(ws.job).zooms,every=ZOOM_EVERY[freq],gap=ZOOM_MIN_GAP[freq];
+  const built=editPace(ws.job).zooms,gap=ZOOM_MIN_GAP[built];
   const preset=ws.job.pace?.preset??'normal',knob=ws.job.pace?.knobs?.zooms!==undefined;
-  const len=doc.tracks['a-roll'].reduce((m,i)=>Math.max(m,i.end),0),budget=Math.max(1,Math.round(len/every));
+  const len=doc.tracks['a-roll'].reduce((m,i)=>Math.max(m,i.end),0);
+  // A short (tall canvas, a minute or less) runs at tight pace unless the pace was set: one zoom per 15 s, not 25.
+  const short=doc.canvas.height>doc.canvas.width&&len<=SHORT_SECONDS&&preset==='normal'&&!knob&&built==='low';
+  const freq=short?'medium':built,every=ZOOM_EVERY[freq],budget=Math.max(1,Math.round(len/every));
+  const pace=short?`short (tall, ${SHORT_SECONDS}s or less): tight`:preset;
   const left=[...new Set(spans.map(s=>s.why))].filter(why=>why&&!zs.some(z=>z.reason?.endsWith(`: ${why}`)));
   const lines=[`${zs.length} zoomed stretches:`,...zs.map(z=>`${z.start.toFixed(1)}-${z.end.toFixed(1)}s ${z.reason} (${label[where(z)]})`)];
   if(left.length)lines.push(`left out (line cut, under a graphic, or less than ${gap}s of wide after the zoom before): ${left.join('; ')}`);
   const wide=jumps.filter(j=>!zs.some(z=>z.start-1e-3<=j&&j<=z.end+1e-3));
-  if(wide.length)lines.push(`jump cuts inside one shot still wide: ${wide.slice(0,12).map(j=>`${j.toFixed(1)}s`).join(', ')}${wide.length>12?` and ${wide.length-12} more`:''}. A zoom on a line that starts there hides the jump.`);
+  // Only as many as the budget leaves room for, spread out: an option, not a to-do list.
+  const room=Math.max(0,budget-zs.length),pick:number[]=[];
+  const far=(j:number)=>Math.min(Infinity,...zs.map(z=>Math.abs(z.start-j)),...pick.map(p=>Math.abs(p-j)));
+  while(pick.length<Math.min(room,wide.length)){const j=wide.filter(x=>!pick.includes(x)).reduce((a,b)=>far(b)>far(a)?b:a);pick.push(j);}
+  if(pick.length)lines.push(`optional: ${wide.length} jump cut${wide.length>1?'s':''} inside one shot still wide; the zoom budget could cover ${pick.length} more, best spread: ${pick.sort((a,b)=>a-b).map(j=>`${j.toFixed(1)}s`).join(', ')}. A zoom on a line that starts there hides the jump; a jump cut left wide is fine.`);
+  else if(wide.length)lines.push(`${wide.length} jump cut${wide.length>1?'s':''} inside one shot still wide: the zoom budget is used, so leave ${wide.length>1?'them':'it'} (fine), or swap a mid-line zoom for one.`);
   if(zs.length>budget) {
     const mid=zs.filter(z=>where(z)==='mid');
-    lines.push(`warning: ${zs.length} zooms in ${len.toFixed(0)}s is too many. At ${preset} pace${knob?` (zooms ${freq})`:''} aim for about one per ${every}s, so ${budget} here. Keep the lines that carry the video and the zooms that hide a jump cut; drop ${mid.length?`the mid-line ones first (${mid.map(z=>`${z.start.toFixed(1)}s`).join(', ')})`:'the rest'}.`);
+    lines.push(`warning: ${zs.length} zooms in ${len.toFixed(0)}s is too many. At ${pace} pace${knob?` (zooms ${freq})`:''} aim for about one per ${every}s, so ${budget} here. Keep the lines that carry the video and the zooms that hide a jump cut; drop ${mid.length?`the mid-line ones first (${mid.map(z=>`${z.start.toFixed(1)}s`).join(', ')})`:'the rest'}.`);
   }
   return lines.join('\n');
 }

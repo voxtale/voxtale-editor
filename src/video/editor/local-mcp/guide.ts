@@ -46,7 +46,7 @@ ${MISSING_NATIVES_NOTE.replace(/^- /,'   ')}
     ?'`find_footage` and `screen_activity` read the labels from `open`; a clip that failed to label is left out of them.'
     :LABEL_FOOTAGE_TEXT}
    Look at footage with \`survey_clips\` before you choose or place it.
-4. After \`finish\`: \`render\` (default <folder>/final.mp4), then \`sheet\`
+4. After \`finish\`: \`render\` (default final-v<n>.mp4, one per version), then \`sheet\`
    and look at it. Fix what looks wrong and render again. If the brief
    names a size or frame rate, pass width, height, fps (and fit) to
    \`render\`, then check the size it reports. Tell the creator where the
