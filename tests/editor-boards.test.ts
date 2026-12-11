@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {applyStagePatch,newEditDoc,packSequence,type ARollItem,type ClipRef,type EditDoc} from '@voxtale/editdoc';
 import {existsSync} from 'node:fs';
 import {beatTimes,beatWords,boardCues,boardLint,boardTokens,cueBoard,cuedShown,driftedBoards} from '../src/video/editor/agent/board';
-import {mapPath,motionAt,pointsPath,stickFigure} from '../src/video/editor/agent/sandbox/remotion/scenes/picture';
+import {followAt,gearDepth,gearPath,gearPitch,gearRatio,mapPath,meshGear,motionAt,pointsPath,stickFigure,track,trackPoint,type Gear} from '../src/video/editor/agent/sandbox/remotion/scenes/picture';
 import {bounds,flatten,hatchPath,roughPaths} from '../src/video/editor/agent/sandbox/remotion/scenes/rough';
 import type {Workspace} from '../src/video/editor/agent/tools';
 import {styleTools} from '../src/video/editor/local-mcp/style-tools';
@@ -257,6 +257,71 @@ describe('pictures on a board',()=>{
     expect(a).toEqual(b);
     expect(a.follow[0]).not.toBe(a.follow[1]);
     expect(stickFigure(100,100,200,'wave').right).not.toBe(a.right);
+  });
+});
+
+describe('follow and gears',()=>{
+  test('a track measures its length and faces along each piece; a closed one wraps',()=>{
+    const open=track('M0 0L100 0L100 50');
+    expect(open.total).toBe(150);
+    expect(trackPoint(open,50)).toEqual({x:50,y:0,angle:0});
+    expect(trackPoint(open,125)).toMatchObject({x:100,y:25,angle:90});
+    expect(trackPoint(open,999)).toMatchObject({x:100,y:50});
+    const loop=track('M0 0L100 0L100 100L0 100Z');
+    expect(loop.closed).toBe(true);
+    expect(loop.total).toBe(400);
+    expect(trackPoint(loop,450)).toMatchObject({x:50,y:0});
+    // An arc flattens: a circle of radius 50 is about 314 px round.
+    expect(track('M0 50A50 50 0 1 0 100 50A50 50 0 1 0 0 50Z').total).toBeCloseTo(Math.PI*100,-1);
+  });
+  test('a ride is a function of time: laps, a train of copies, a gap, and a counted run that rests',()=>{
+    expect(followAt({every:4},1,400,true)).toEqual([{s:100,opacity:1}]);
+    // Speed in px/s sets the lap: 200 px at 100 px/s is a 2 s lap.
+    expect(followAt({speed:100},1,200,true)[0]!.s).toBeCloseTo(100,6);
+    // Copies spread evenly round the lap.
+    expect(followAt({every:4,copies:4},0,400,true).map(c=>c.s)).toEqual([0,100,200,300]);
+    // An open loop fades at its ends; a closed one does not.
+    expect(followAt({every:4},0.01,400,false)[0]!.opacity).toBeLessThan(0.1);
+    expect(followAt({every:4},2,400,false)[0]!.opacity).toBe(1);
+    // With a gap, a later copy hides until its turn.
+    const g=followAt({every:4,copies:3,gap:1},0.5,400,false);
+    expect(g.map(c=>c.opacity>0)).toEqual([true,false,false]);
+    // Once along, then it rests at the end.
+    expect(followAt({every:2,times:1},5,300,false)).toEqual([{s:300,opacity:1}]);
+    expect(followAt({every:2,times:1},1,300,false)[0]!.s).toBeCloseTo(150,6);
+    // Before it starts it waits at the start.
+    expect(followAt({every:2,delay:1},0,300,false)[0]!.s).toBe(0);
+  });
+  test('gear: teeth round the rim, a hole, depth by teeth',()=>{
+    const g:Gear={cx:100,cy:100,r:50,teeth:10,depth:12,phase:0};
+    const d=gearPath(g);
+    expect(flatten(d).length).toBe(2);
+    expect(flatten(d)[0]!.pts.length).toBe(40);
+    expect(gearPitch(g)).toBe(44);
+    expect(gearDepth(50,8)).toBe(15);
+    expect(gearDepth(50,40)).toBeLessThan(6);
+  });
+  test('a meshed gear sits the pitch radii away, a tooth in its partner\'s gap, turning the other way at the ratio',()=>{
+    const a:Gear={cx:100,cy:100,r:50,teeth:12,depth:10,phase:0.13};
+    const frac=(g:Gear,ang:number)=>((((ang-g.phase)/(2*Math.PI/g.teeth))%1)+1)%1;
+    for(const [teeth,angle] of [[24,0],[8,90],[12,-35]] as const) {
+      const b=meshGear(a,teeth,angle),phi=angle*Math.PI/180;
+      expect(gearPitch(b)).toBeCloseTo(gearPitch(a)*teeth/12,6);
+      expect(Math.hypot(b.cx-a.cx,b.cy-a.cy)).toBeCloseTo(gearPitch(a)+gearPitch(b),6);
+      expect(b.depth).toBe(a.depth);
+      // Teeth line up: where a has a tooth's share f at the contact, b has a gap (f + 1/2) facing it.
+      const fa=frac(a,phi),fb=frac(b,phi+Math.PI);
+      expect(((fa+fb)%1+1)%1).toBeCloseTo(0.5,6);
+      // Turning a by any angle and b by ratio times it keeps them meshed.
+      const turn=0.37,a2={...a,phase:a.phase+turn},b2={...b,phase:b.phase+turn*gearRatio(12,teeth)};
+      expect((((frac(a2,phi)+frac(b2,phi+Math.PI))%1)+1)%1).toBeCloseTo(0.5,6);
+    }
+    expect(gearRatio(12,24)).toBe(-0.5);
+  });
+  test('lint: a follow with no track, or naming no path, and a mesh naming no gear',()=>{
+    const els:BoardElement[]=[{kind:'gear',id:'g1'},{kind:'gear',id:'g2',mesh:'nope'},{kind:'circle',id:'belt'},
+      {kind:'box',id:'u',motion:{type:'follow'}},{kind:'box',id:'v',motion:{type:'follow',along:'u'}},{kind:'box',id:'w',motion:{type:'follow',along:'belt',copies:4}}];
+    expect(boardLint(els,'')).toEqual(['g2: mesh "nope" is not a gear id','u: follow needs a track: along (a path, circle or gear id), points or d','v: follow along "u" is not a path, circle or gear id']);
   });
 });
 

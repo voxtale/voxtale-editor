@@ -160,6 +160,13 @@ export function boardLint(elements:BoardElement[],spoken:string):string[] {
   const out:string[]=[];
   const pictures=new Set(PICTURE_KINDS as readonly string[]);
   if(elements.length&&!elements.some(e=>pictures.has(e.kind)))out.push('only text boxes and pills: draw the idea (paths, circles, groups, a figure, motion); see editing_guide "Picture the idea"');
+  const ids=new Map(elements.filter(e=>e.id).map(e=>[e.id!,e]));
+  for(const e of elements) {
+    const m=e.motion,name=e.id??e.kind;
+    if(m?.type==='follow'&&!m.along&&!m.points?.length&&!m.d)out.push(`${name}: follow needs a track: along (a path, circle or gear id), points or d`);
+    if(m?.along&&!['path','circle','gear'].includes(ids.get(m.along)?.kind??''))out.push(`${name}: follow along "${m.along}" is not a path, circle or gear id`);
+    if(e.mesh&&ids.get(e.mesh)?.kind!=='gear')out.push(`${name}: mesh "${e.mesh}" is not a gear id`);
+  }
   const said=new Set(contentWords(spoken));
   const words=[...new Set(elements.flatMap(e=>contentWords([e.text,e.sub,...(e.lines??[])].filter(Boolean).join(' '))))];
   if(said.size&&words.length>=4) {

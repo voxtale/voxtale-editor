@@ -4,7 +4,7 @@
 // function here is pure and a function of time only, so a frame renders the
 // same every time: nothing jitters. No React, no Remotion: tests call it.
 
-import {hash, seeded, type Pt} from './rough';
+import {flatten, hash, seeded, type Pt} from './rough';
 
 const NUM = /[MmLlHhVvCcSsQqTtAaZz]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g;
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -125,14 +125,14 @@ export function stickFigure(x: number, y: number, size: number, pose: Exclude<Po
   };
 }
 
-export const MOTIONS = ['slide', 'spin', 'sway', 'bob', 'pulse', 'wiggle', 'blink', 'bubble', 'gesture'] as const;
+export const MOTIONS = ['slide', 'spin', 'sway', 'bob', 'pulse', 'wiggle', 'blink', 'bubble', 'gesture', 'follow'] as const;
 export type MotionType = (typeof MOTIONS)[number];
 export interface Motion {type: MotionType; every?: number; amount?: number; dx?: number; dy?: number; delay?: number; times?: number}
 
 /** Seconds per cycle when `every` is not set. */
-export const MOTION_EVERY: Record<MotionType, number> = {slide: 2.4, spin: 4, sway: 1.6, bob: 1.8, pulse: 1.4, wiggle: 0.9, blink: 1, bubble: 1.5, gesture: 1.2};
+export const MOTION_EVERY: Record<MotionType, number> = {slide: 2.4, spin: 4, sway: 1.6, bob: 1.8, pulse: 1.4, wiggle: 0.9, blink: 1, bubble: 1.5, gesture: 1.2, follow: 4};
 /** Size per type when `amount` is not set: degrees (sway, wiggle, gesture), turns per cycle (spin), share of the frame height (bob), scale (pulse). Kept small: motion supports the speech, never competes with it. */
-export const MOTION_AMOUNT: Record<MotionType, number> = {slide: 1, spin: 1, sway: 8, bob: 0.008, pulse: 0.06, wiggle: 3, blink: 0.25, bubble: 3, gesture: 28};
+export const MOTION_AMOUNT: Record<MotionType, number> = {slide: 1, spin: 1, sway: 8, bob: 0.008, pulse: 0.06, wiggle: 3, blink: 0.25, bubble: 3, gesture: 28, follow: 1};
 
 /** What a motion does at `t` seconds after it starts (t < 0: not started). Offsets in px; `dx`, `dy` already px. */
 export interface MotionFrame {x: number; y: number; rotate: number; scale: number; opacity: number; swing: number; bubbles: {u: number; side: number}[]}
@@ -162,6 +162,7 @@ export function motionAt(m: Motion, t: number, H: number, seed = 0): MotionFrame
       return {...REST, rotate: (amt * k * (Math.sin((2 * Math.PI * u) / every) + 0.6 * Math.sin((2 * Math.PI * 1.83 * u) / every + ph))) / 1.6};
     }
     case 'blink': return {...REST, opacity: done || Math.floor((2 * u) / every) % 2 === 0 ? 1 : amt};
+    case 'follow': return REST; // followAt moves it along its track
     case 'bubble': {
       // `amount` bubbles in flight, evenly out of step; each rises once per cycle and fades as it goes.
       const n = Math.max(1, Math.round(amt)), rnd = seeded(hash(`b${seed}`));
@@ -170,3 +171,95 @@ export function motionAt(m: Motion, t: number, H: number, seed = 0): MotionFrame
     }
   }
 }
+
+/**
+ * A track to ride: the first run of an SVG path (px) as points with the
+ * distance from its start to each. Arcs and curves come flattened.
+ */
+export interface Track {pts: Pt[]; len: number[]; total: number; closed: boolean}
+export function track(d: string, closed?: boolean): Track {
+  const run = flatten(d).find(r => r.pts.length >= 2);
+  const pts = run ? [...run.pts] : [[0, 0] as Pt, [0, 0] as Pt];
+  const shut = closed ?? !!run?.closed;
+  if (shut) {const a = pts[0]!, b = pts.at(-1)!; if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 1e-6) pts.push(a);}
+  const len = [0];
+  for (let i = 1; i < pts.length; i++) len.push(len[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
+  return {pts, len, total: len.at(-1)!, closed: shut};
+}
+
+/** Where `s` px along a track lands, and the way it faces there (degrees, 0 = toward the right, 90 = down). A closed track wraps; an open one stops at its ends. */
+export function trackPoint(tr: Track, s: number): {x: number; y: number; angle: number} {
+  const T = tr.total;
+  if (T <= 0) return {x: tr.pts[0]![0], y: tr.pts[0]![1], angle: 0};
+  const u = tr.closed ? ((s % T) + T) % T : Math.max(0, Math.min(T, s));
+  let lo = 0, hi = tr.len.length - 1;
+  while (hi - lo > 1) {const mid = (lo + hi) >> 1; if (tr.len[mid]! <= u) lo = mid; else hi = mid;}
+  const a = tr.pts[lo]!, b = tr.pts[hi]!, seg = tr.len[hi]! - tr.len[lo]!, k = seg > 0 ? (u - tr.len[lo]!) / seg : 0;
+  return {x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k, angle: (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI};
+}
+
+/** A ride along a track: `every` s per lap, or `speed` px/s; `times` laps then it rests at the end (default loops); `copies` riders; `gap` s between their starts (else spaced evenly round the lap). */
+export interface Follow {every?: number; speed?: number; times?: number; copies?: number; gap?: number; delay?: number}
+
+/**
+ * Where each copy is on a `total` px track at `t` s after the ride starts:
+ * `s` px along, and its opacity. Before it starts a copy waits at its place
+ * (one held back by `gap` is hidden). A looping ride on an open track fades
+ * in and out at the ends; a closed one runs round without a seam.
+ */
+export function followAt(m: Follow, t: number, total: number, closed: boolean): {s: number; opacity: number}[] {
+  const lap = m.speed && m.speed > 0 && total > 0 ? total / m.speed : Math.max(0.2, m.every ?? MOTION_EVERY.follow);
+  const n = Math.max(1, Math.min(24, Math.round(m.copies ?? 1)));
+  return Array.from({length: n}, (_, j) => {
+    const phase = m.gap === undefined ? j / n : 0, u = t - (m.delay ?? 0) - (m.gap ?? 0) * j;
+    if (u < 0) return m.gap !== undefined && j > 0 ? {s: 0, opacity: 0} : {s: phase * total, opacity: closed || phase === 0 || m.times ? 1 : fadeEnds(phase)};
+    if (m.times) {
+      const c = u / lap, done = c >= m.times;
+      const q = done ? (closed ? phase : 1) : closed ? (phase + c) % 1 : Math.min(1, phase + (c % 1) * (1 - phase));
+      return {s: q * total, opacity: 1};
+    }
+    const q = (phase + u / lap) % 1;
+    return {s: q * total, opacity: closed ? 1 : fadeEnds(q)};
+  });
+}
+const fadeEnds = (q: number) => Math.max(0, Math.min(1, q / 0.08, (1 - q) / 0.08));
+
+/**
+ * A gear: centre (px), outer radius `r`, `teeth`, tooth `depth` (px), and
+ * `phase`, the angle (radians, 0 = toward the right, clockwise on screen) a
+ * tooth points at. Its pitch circle, where teeth meet a partner's, is r - depth / 2.
+ */
+export interface Gear {cx: number; cy: number; r: number; teeth: number; depth: number; phase: number}
+export const gearPitch = (g: Gear) => g.r - g.depth / 2;
+/** Default tooth depth for a gear of radius `r`: deep for few teeth, shallower for many, so teeth never crowd. */
+export const gearDepth = (r: number, teeth: number) => r * Math.min(0.3, (0.7 * 2 * Math.PI) / teeth);
+
+/** A gear's outline (px): trapezoid teeth round its rim and a hole at the centre. */
+export function gearPath(g: Gear): string {
+  const s = (2 * Math.PI) / g.teeth, root = g.r - g.depth, pts: string[] = [];
+  for (let k = 0; k < g.teeth; k++) {
+    const a = g.phase + k * s;
+    for (const [da, r] of [[-0.3, root], [-0.17, g.r], [0.17, g.r], [0.3, root]] as const) {
+      const t = a + da * s;
+      pts.push(`${r2(g.cx + Math.cos(t) * r)} ${r2(g.cy + Math.sin(t) * r)}`);
+    }
+  }
+  const h = Math.max(2, root * 0.28);
+  return `M${pts.join('L')}ZM${r2(g.cx - h)} ${r2(g.cy)}A${r2(h)} ${r2(h)} 0 1 0 ${r2(g.cx + h)} ${r2(g.cy)}A${r2(h)} ${r2(h)} 0 1 0 ${r2(g.cx - h)} ${r2(g.cy)}Z`;
+}
+
+/**
+ * A gear with `teeth` that meshes with `a`, placed toward `angle` degrees
+ * (0 = right, 90 = down). Same tooth size: its pitch radius is a's times
+ * teeth / a.teeth, centres sit the two pitch radii apart, and it is turned so
+ * a's tooth at the contact sits in one of its gaps. It turns the other way at
+ * a.teeth / teeth times a's speed (gearRatio).
+ */
+export function meshGear(a: Gear, teeth: number, angle: number): Gear {
+  const phi = (angle * Math.PI) / 180, p1 = gearPitch(a), p2 = (p1 * teeth) / a.teeth, s1 = (2 * Math.PI) / a.teeth, s2 = (2 * Math.PI) / teeth;
+  // Where a's teeth stand at the contact, as a share of one tooth step.
+  const a1 = ((((phi - a.phase) / s1) % 1) + 1) % 1;
+  return {cx: a.cx + Math.cos(phi) * (p1 + p2), cy: a.cy + Math.sin(phi) * (p1 + p2), r: p2 + a.depth / 2, teeth, depth: a.depth, phase: phi + Math.PI + (a1 + 0.5) * s2};
+}
+/** Turns of the driven gear per turn of the driver: minus (it turns the other way) driver teeth / driven teeth. */
+export const gearRatio = (driver: number, driven: number) => -driver / driven;

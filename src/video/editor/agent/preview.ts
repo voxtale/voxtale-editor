@@ -144,6 +144,9 @@ export function previewShots(doc:EditDoc,times:number[],hashOf:(clipId:string)=>
   });
 }
 
+/** Restarts a seeked graphic's clock at 0, so a one-frame overlay draws it. */
+export const GRAPHIC_CLOCK='setpts=PTS-STARTPTS';
+
 const even=(x:number)=>Math.max(2,Math.round(x/2)*2);
 
 /** ffmpeg drawbox chain outlining each box (frame fractions) on a cw x ch frame. */
@@ -215,9 +218,11 @@ export async function drawPreview(o:{shots:PreviewShot[];canvas:{width:number;he
       idx++;
     }
     for(const g of s.graphics) {
-      // Alpha-aware VP9 decode, as the render does.
+      // Alpha-aware VP9 decode, as the render does. A seek between two of the
+      // graphic's frames starts it a hair after 0; overlay then emits the bare
+      // frame first and -frames:v 1 keeps that, so its clock starts at 0.
       inputs.push('-c:v','libvpx-vp9','-ss',String(Math.max(0,g.t)),'-i',g.webm);
-      graph.push(`[${idx}:v]scale=${cw}:${ch}[l${idx}]`,`[${last}][l${idx}]overlay=${Math.round((g.shift?.x??0)*cw)}:${Math.round((g.shift?.y??0)*ch)}[o${idx}]`);
+      graph.push(`[${idx}:v]${GRAPHIC_CLOCK},scale=${cw}:${ch}[l${idx}]`,`[${last}][l${idx}]overlay=${Math.round((g.shift?.x??0)*cw)}:${Math.round((g.shift?.y??0)*ch)}[o${idx}]`);
       last=`o${idx}`;
       idx++;
     }

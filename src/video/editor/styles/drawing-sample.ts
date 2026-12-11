@@ -33,7 +33,7 @@ export async function drawingSample(render:HtmlRenderer,tokens:Drawing,brand:{fo
     // Over mid grey, so a transparent or panel board still reads.
     const png=join(root,'sample.png');
     const ff=await spawnText(ffmpegPath(),['-y','-loglevel','error','-f','lavfi','-i','color=c=0x6b6f76:s=1280x720','-c:v','libvpx-vp9','-ss',String(SAMPLE_SECONDS-0.5),'-i',r.webm,
-      '-filter_complex','[0][1]overlay=format=auto','-frames:v','1',png],{timeoutMs:60_000});
+      '-filter_complex','[1]setpts=PTS-STARTPTS[g];[0][g]overlay=format=auto','-frames:v','1',png],{timeoutMs:60_000});
     if(ff.code)return {error:`still failed: ${ff.stderr.slice(-400)}`};
     return {png:new Uint8Array(await readFile(png))};
   } finally {await rm(root,{recursive:true,force:true});}

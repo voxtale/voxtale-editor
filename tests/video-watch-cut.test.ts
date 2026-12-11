@@ -131,6 +131,17 @@ describe('watch_cut sheet (ffmpeg)',()=>{
     expect(shot.notes).toContain('speaker cut out over the graphic');
   },60_000);
 
+  test('a graphic seeked between two of its frames is still drawn',async()=>{
+    // Dec 11: a seek off the graphic's 30 fps grid started it a hair after 0,
+    // overlay emitted the bare frame first, and every graphic went missing.
+    const webm=join(dir,'g30.webm');
+    await ff(['-f','lavfi','-i',`color=c=white:s=${W}x${H}:r=30:d=4`,'-c:v','libvpx-vp9','-pix_fmt','yuva420p',webm]);
+    const shot={t:1,layers:[{clip:hash('a'),t:1,fit:'cover' as const}],graphics:[{webm,t:2.16}],notes:[] as string[]};
+    const sheet=await drawPreview({shots:[shot],canvas:{width:W,height:H},frames:localFrames({sources,dir:join(dir,'frames4')}),dir:join(dir,'preview4'),ff});
+    const {px,w,h}=await grey(sheet);
+    expect(px[Math.round(h/2)*w+Math.round(w/2)]!).toBeGreaterThan(215);
+  },60_000);
+
   test('a placed logo is drawn in the still at its corner, its see-through kept',async()=>{
     // Logo: 80x40 PNG, white left half, see-through right half.
     const png=join(dir,'logo.png');

@@ -6,7 +6,7 @@ import {continueRender, delayRender, staticFile} from 'remotion';
 import type {z} from 'zod/v4';
 import {AbsoluteFill, accentParts, clamp, curves, floatOffset, fontFamily, hookLines, interpolate, moderate, MotionBlur, proTimes, random,
   shadow, stackPath, textWidth, transitionLevel, useCurrentFrame, useInOut, useVideoConfig} from './kit';
-import {Arrow, Badge, Box, Brace, Dimension, DrawBoard, Figure, FileCard, Icon, Label, mapPath, Mark, Moving, Person, Pill, pointsPath, Shape, Terminal, Title as BoardTitle, Window} from './draw';
+import {Arrow, Badge, Box, Brace, Dimension, DrawBoard, Figure, FileCard, gearDepth, gearPath, gearPitch, gearRatio, Icon, Label, mapPath, Mark, meshGear, Moving, Person, Pill, pointsPath, Riding, Shape, Terminal, Title as BoardTitle, track, Window, type Gear} from './draw';
 import {resolveDrawing} from './drawing';
 import {AnnotateSchema, BoardSchema, BUILTIN_SCENES, type BoardElement, FlashSchema, HookSchema, LowerThirdSchema, ProgressBarSchema, RecSchema, SparklesSchema, TitleSchema, WordStackSchema,
   type BuiltinScene} from './schemas';
@@ -283,12 +283,51 @@ function Board(p: P<typeof BoardSchema>) {
   const els = p.elements.map(e => ({...e, at: e.at ?? 0}));
   const byId = new Map(els.filter(e => e.id).map(e => [e.id!, e]));
   const top: Frame = {x: 0, y: 0, w: W, h: H};
+  const settle = (e: BoardElement & {at: number}) => e.motion?.at ?? e.at + d.motion.shapeSeconds + 0.3;
   const rect = (e: BoardElement, dw: number, dh: number, f: Frame) => ({x: f.x + (e.x ?? 0.5) * f.w, y: f.y + (e.y ?? 0.5) * f.h, w: (e.w ?? dw) * f.w, h: (e.h ?? dh) * f.h});
   // A group's own box is in its parent's box; a part's fractions are in its group's box.
   const frameOf = (e: BoardElement, depth = 0): Frame => {
     const g = e.in ? byId.get(e.in) : undefined;
     if (!g || g.kind !== 'group' || depth > 6) return top;
     return rect(g, 0.3, 0.3, frameOf(g, depth + 1));
+  };
+  // Gears: each on its own, or placed meshing with the gear it names (chains resolve in turn).
+  const gears = new Map<BoardElement, Gear>();
+  for (let pass = 0; pass < 8; pass++) {
+    for (const e of els) {
+      if (e.kind !== 'gear' || gears.has(e)) continue;
+      const teeth = e.teeth ?? 12, target = e.mesh ? byId.get(e.mesh) : undefined;
+      if (target && target !== e && target.kind === 'gear') {
+        const a = gears.get(target);
+        if (!a) continue;
+        gears.set(e, meshGear(a, teeth, e.meshAngle ?? 0));
+        // A driven gear with no motion of its own turns with its driver, the other way, at the ratio.
+        const m = target.motion;
+        if (!e.motion && m?.type === 'spin') {const {pivot: _, word: __, ...rest} = m; e.motion = {...rest, at: settle(target), amount: (m.amount ?? 1) * gearRatio(a.teeth, teeth)};}
+        continue;
+      }
+      if (pass < 7 && target) continue;
+      const f = frameOf(e), r = ((e.w ?? 0.12) * f.w) / 2;
+      gears.set(e, {cx: f.x + (e.x ?? 0.5) * f.w, cy: f.y + (e.y ?? 0.5) * f.h, r, teeth, depth: e.depth ? e.depth * r : gearDepth(r, teeth), phase: 0});
+    }
+  }
+  // An element's outline in px (path, circle, gear's pitch circle): what it draws, or what a follow rides.
+  const ring = (cx: number, cy: number, rx: number, ry: number) => `M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`;
+  const outline = (e: BoardElement, f: Frame, pitch = false): string => {
+    if (e.kind === 'path') return e.points?.length ? pointsPath(e.points.map(([a, b]) => [f.x + a * f.w, f.y + b * f.h]), {curve: !!e.curve, closed: !!e.closed})
+      : e.d ? mapPath(e.d, f.x + (e.x ?? 0) * f.w, f.y + (e.y ?? 0) * f.h, (e.w ?? 1) * f.w, (e.h ?? 1) * f.h) : '';
+    if (e.kind === 'circle') {const rx = ((e.w ?? 0.1) * f.w) / 2; return ring(f.x + (e.x ?? 0.5) * f.w, f.y + (e.y ?? 0.5) * f.h, rx, e.h ? (e.h * f.h) / 2 : rx);}
+    const g = gears.get(e);
+    if (g) return pitch ? ring(g.cx, g.cy, gearPitch(g), gearPitch(g)) : gearPath(g);
+    return '';
+  };
+  // A follow's track in px: the element it rides, or its own points or path in the element's box.
+  const trackOf = (e: BoardElement) => {
+    const m = e.motion!, f = frameOf(e), on = m.along ? byId.get(m.along) : undefined;
+    if (on) return track(outline(on, frameOf(on), true), m.closed ?? (on.kind === 'path' ? !!on.closed : true));
+    if (m.points?.length) return track(pointsPath(m.points.map(([a, b]) => [f.x + a * f.w, f.y + b * f.h]), {curve: !!m.curve, closed: !!m.closed}), !!m.closed);
+    if (m.d) return track(mapPath(m.d, f.x, f.y, f.w, f.h), m.closed);
+    return undefined;
   };
   // An arrow end: "x,y" in fractions of the arrow's box, or the edge of a named element facing the other end.
   const point = (ref: string | undefined, toward: [number, number] | undefined, f: Frame): [number, number] => {
@@ -310,6 +349,8 @@ function Board(p: P<typeof BoardSchema>) {
       return [f.x + ((Math.min(...xs) + Math.max(...xs)) / 2) * f.w, f.y + ((Math.min(...ys) + Math.max(...ys)) / 2) * f.h];
     }
     if (e.kind === 'path' && e.x === undefined) return [f.x + f.w / 2, f.y + f.h / 2];
+    const g = gears.get(e);
+    if (g) return [g.cx, g.cy];
     if (SPOT_KINDS.has(e.kind)) return [f.x + (e.x ?? 0.5) * f.w, f.y + (e.y ?? 0.5) * f.h];
     const r = e.kind === 'icon' ? iconBox(e, f) : rect(e, 0.2, 0.2, f);
     return [r.x + r.w / 2, r.y + r.h / 2];
@@ -353,15 +394,10 @@ function Board(p: P<typeof BoardSchema>) {
       case 'brace': return <Brace key={k} x={X(e.x, 0.3)} y={Y(e.y, 0.7)} length={(e.side === 'left' || e.side === 'right' ? (e.h ?? 0.3) * f.h : (e.w ?? 0.3) * f.w)} side={e.side ?? 'down'} {...(e.text ? {label: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;
       case 'tick': case 'cross': return <Mark key={k} x={X(e.x, 0.5)} y={Y(e.y, 0.5)} kind={e.kind} at={at} {...(e.size ? {size: e.size} : {})} />;
       case 'dimension': return <Dimension key={k} x={X(e.x, 0.3)} y={Y(e.y, 0.7)} length={(e.w ?? 0.24) * f.w} {...(e.text ? {label: e.text} : {})} at={at} />;
-      case 'path': {
-        const path = e.points?.length ? pointsPath(e.points.map(([a, b]) => [f.x + a * f.w, f.y + b * f.h]), {curve: !!e.curve, closed: !!e.closed})
-          : e.d ? mapPath(e.d, X(e.x, 0), Y(e.y, 0), (e.w ?? 1) * f.w, (e.h ?? 1) * f.h) : '';
+      case 'path': case 'circle': case 'gear': {
+        const path = outline(e, f);
         if (!path) return null;
         return <Shape key={k} d={path} at={at} {...(tone ? {tone} : {})} {...(e.fill ? {fill: true} : {})} index={i} {...(e.weight ? {width: e.weight} : {})} {...(e.dashed ? {dashed: true} : {})} />;
-      }
-      case 'circle': {
-        const cx = X(e.x, 0.5), cy = Y(e.y, 0.5), rx = ((e.w ?? 0.1) * f.w) / 2, ry = e.h ? (e.h * f.h) / 2 : rx;
-        return <Shape key={k} d={`M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`} at={at} {...(tone ? {tone} : {})} {...(e.fill ? {fill: true} : {})} index={i} {...(e.weight ? {width: e.weight} : {})} {...(e.dashed ? {dashed: true} : {})} />;
       }
       case 'icon': {
         const r = iconBox(e, f);
@@ -374,12 +410,18 @@ function Board(p: P<typeof BoardSchema>) {
   // Slide offsets are fractions of the element's frame (its group's box, or the whole frame); the kit takes px.
   const timed = (e: BoardElement & {at: number}) => {
     const m = e.motion!, f = frameOf(e);
-    return {...m, at: m.at ?? e.at + d.motion.shapeSeconds + 0.3, ...(m.dx !== undefined ? {dx: m.dx * f.w} : {}), ...(m.dy !== undefined ? {dy: m.dy * f.h} : {})};
+    return {...m, at: settle(e), ...(m.dx !== undefined ? {dx: m.dx * f.w} : {}), ...(m.dy !== undefined ? {dy: m.dy * f.h} : {})};
   };
   const draw = (e: BoardElement & {at: number}, i: number): React.ReactNode => {
     const f = frameOf(e), [cx, cy] = centre(e, f), node = one(e, i);
     const turned = e.rotate && e.kind !== 'person' ? <g key={`r${i}`} transform={`rotate(${e.rotate} ${cx} ${cy})`}>{node}</g> : node;
     if (!e.motion || (e.kind === 'person' && e.motion.type === 'gesture')) return turned;
+    if (e.motion.type === 'follow') {
+      const tr = trackOf(e);
+      if (!tr) return turned;
+      const m = e.motion;
+      return <Riding key={`f${i}`} track={tr} follow={{...m, at: settle(e), ...(m.speed ? {speed: m.speed * H} : {})}} {...(m.turn ? {turn: true} : {})} cx={cx} cy={cy}>{turned}</Riding>;
+    }
     const piv = e.motion.pivot ? [f.x + e.motion.pivot[0] * f.w, f.y + e.motion.pivot[1] * f.h] : [cx, cy];
     const box = e.kind === 'icon' ? iconBox(e, f) : e.kind === 'group' || e.kind === 'box' ? rect(e, 0.3, 0.3, f) : {x: cx - 0.05 * W, y: cy - 0.05 * W, w: 0.1 * W, h: 0.1 * W};
     return <Moving key={`m${i}`} motion={timed(e)} cx={piv[0]!} cy={piv[1]!} box={box} seed={i}>{turned}</Moving>;
@@ -401,7 +443,7 @@ function Board(p: P<typeof BoardSchema>) {
 }
 
 /** Kinds placed by their centre (x, y), not their top-left corner. */
-const SPOT_KINDS = new Set(['text', 'badge', 'pill', 'tick', 'cross', 'person', 'circle']);
+const SPOT_KINDS = new Set(['text', 'badge', 'pill', 'tick', 'cross', 'person', 'circle', 'gear']);
 
 const COMPONENTS = {Title, LowerThird, Hook, Annotate, Sparkles, ProgressBar, Rec, WordStack, Flash, Board} satisfies Record<BuiltinScene, unknown>;
 

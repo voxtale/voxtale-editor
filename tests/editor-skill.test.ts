@@ -36,11 +36,29 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
+describe('skill v45',()=>{
+  test('is the active editor skill: v44 plus follow motion, meshed gears, Board before write_scene',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(45);
+    const v44=promptTextVersion(AGENT_SKILL_PROMPT_ID,44),v45=promptText(AGENT_SKILL_PROMPT_ID);
+    expect(v45).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,45));
+    for(const s of ['follow rides a track','### Gears that mesh','`meshAngle`','### Board first, write_scene last','Kinds: path, circle, gear, group','Riding (moves a part','parts land on words and follow recuts']) {
+      expect(v44).not.toContain(s);
+      expect(v45).toContain(s);
+    }
+    for(const m of v45.matchAll(/### Example[^\n]*\n[^\n]*\n```json\n([\s\S]*?)```/g)) {
+      const els=JSON.parse(m[1]!);
+      for(const e of els)expect(BoardElementSchema.safeParse(e).success).toBe(true);
+    }
+    expect([...v45.matchAll(/### Example/g)].length).toBe(3);
+    // Detail stays out of the core guide: the new text sits under Picture the idea.
+    const pic=v45.slice(v45.indexOf('## Picture the idea'));
+    expect(pic.slice(0,pic.indexOf('\n## ',5))).toContain('### Gears that mesh');
+  });
+});
+
 describe('skill v44',()=>{
-  test('is the active editor skill: v43 plus pictures drawn from primitives, motion, a planning step and worked examples',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(44);
-    const v43=promptTextVersion(AGENT_SKILL_PROMPT_ID,43),v44=promptText(AGENT_SKILL_PROMPT_ID);
-    expect(v44).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,44));
+  test('v43 plus pictures drawn from primitives, motion, a planning step and worked examples',()=>{
+    const v43=promptTextVersion(AGENT_SKILL_PROMPT_ID,43),v44=promptTextVersion(AGENT_SKILL_PROMPT_ID,44);
     for(const s of ['## Picture the idea','### Plan it first','### Draw from primitives','"in": "factory"','debt that snowballs','Kinds: path, circle, group, icon','Moving (wraps any part']) {
       expect(v43).not.toContain(s);
       expect(v44).toContain(s);

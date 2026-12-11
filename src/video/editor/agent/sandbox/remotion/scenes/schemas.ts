@@ -79,11 +79,11 @@ export const HookSchema = z.object({
 
 
 const frac = () => num(0, 1, 0.001);
-export const BOARD_KINDS = ['title', 'box', 'arrow', 'text', 'badge', 'pill', 'terminal', 'file', 'window', 'person', 'brace', 'tick', 'cross', 'dimension', 'path', 'circle', 'icon', 'group'] as const;
+export const BOARD_KINDS = ['title', 'box', 'arrow', 'text', 'badge', 'pill', 'terminal', 'file', 'window', 'person', 'brace', 'tick', 'cross', 'dimension', 'path', 'circle', 'gear', 'icon', 'group'] as const;
 /** Kinds that draw a picture rather than words; a board with none of them is only text. */
-export const PICTURE_KINDS = ['path', 'circle', 'icon', 'person', 'group', 'window', 'terminal', 'file'] as const;
+export const PICTURE_KINDS = ['path', 'circle', 'gear', 'icon', 'person', 'group', 'window', 'terminal', 'file'] as const;
 export const BoardMotionSchema = z.object({
-  type: z.enum(MOTIONS).describe('slide (moves by dx, dy each cycle; loops fade at the ends: stagger `delay` for a stream, e.g. units on a belt), spin (turns), sway (rocks about `pivot`), bob (floats up and down), pulse (swells), wiggle (small fidget, tinkering), blink, bubble (bubbles rise out of it), gesture (a figure moves its arms)'),
+  type: z.enum(MOTIONS).describe('slide (moves by dx, dy each cycle; loops fade at the ends: stagger `delay` for a stream, e.g. units on a belt), spin (turns), sway (rocks about `pivot`), bob (floats up and down), pulse (swells), wiggle (small fidget, tinkering), blink, bubble (bubbles rise out of it), gesture (a figure moves its arms), follow (rides a track: `along` an element, or `points` / `d`; `turn` faces it along the way; `copies` for a train)'),
   word: z.number().int().optional().describe('word id it starts on (clip: `clip`); default just after the element has drawn'),
   clip: z.string().optional(),
   at: z.number().min(0).optional().describe('set by code from `word`'),
@@ -93,6 +93,15 @@ export const BoardMotionSchema = z.object({
   delay: num(0, 30, 0.05).optional().describe('seconds after its start before it moves'),
   times: z.number().int().min(1).max(50).optional().describe('cycles, then it rests; default loops to the end'),
   pivot: z.tuple([frac(), frac()]).optional().describe('turn point (spin, sway, wiggle, pulse), x,y fractions of its box; default the element centre'),
+  along: z.string().max(40).optional().describe('follow: id of a path, circle or gear to ride (a gear: round its pitch circle)'),
+  points: z.array(z.tuple([z.number().min(-0.5).max(1.5), z.number().min(-0.5).max(1.5)])).min(2).max(200).optional().describe('follow: the track as points, x,y fractions of its box'),
+  d: z.string().max(4000).optional().describe('follow: the track as an SVG path in a 100 x 100 box mapped onto its box'),
+  curve: z.boolean().optional().describe('follow: a smooth track through the points'),
+  closed: z.boolean().optional().describe('follow: the track is a loop (points: last joins first); loops run round with no fade'),
+  turn: z.boolean().optional().describe('follow: face along the track (draw it facing right)'),
+  speed: num(0.01, 5, 0.01).optional().describe('follow: frame heights per second; else `every` is seconds per lap'),
+  copies: z.number().int().min(1).max(24).optional().describe('follow: riders on the track, evenly spaced round a lap (a train of units on a belt); with `gap`, each starts `gap` s after the last'),
+  gap: num(0, 30, 0.05).optional().describe('follow: seconds between copies starting'),
 });
 export type BoardMotion = z.infer<typeof BoardMotionSchema>;
 export const BoardElementSchema = z.object({
@@ -113,7 +122,7 @@ export const BoardElementSchema = z.object({
   d: z.string().max(4000).optional().describe('path: an SVG path in a 100 x 100 box mapped onto x, y, w, h (default its whole box); for arcs and curves points cannot make'),
   curve: z.boolean().optional().describe('path: a smooth line through the points'),
   closed: z.boolean().optional().describe('path: join the last point to the first'),
-  fill: z.boolean().optional().describe('path, circle, icon: shade it in the look (hachure in sketch); a look with no fill gets a tint'),
+  fill: z.boolean().optional().describe('path, circle, gear, icon: shade it in the look (hachure in sketch); a look with no fill gets a tint'),
   weight: num(1, 40).optional().describe('stroke width px'),
   icon: z.enum(ICON_NAMES).optional().describe('icon: one of a few ready-made pictures; compose the rest from paths'),
   pose: z.enum(POSE_NAMES).optional().describe('person: bust (head and shoulders, the default) or a stick figure: stand, wave, point, work (arms out at a bench), cheer'),
@@ -121,6 +130,10 @@ export const BoardElementSchema = z.object({
   rotate: num(-360, 360).optional().describe('group, path, icon: turn it by degrees about its centre'),
   labelWord: z.number().int().optional().describe('arrow, box, icon, person: word id its label (text) writes on, after the shape; set the arrow\'s verb here'),
   labelAt: z.number().min(0).optional().describe('set by code from `labelWord`'),
+  teeth: z.number().int().min(5).max(80).optional().describe('gear: teeth (default 12)'),
+  depth: num(0.02, 0.5, 0.01).optional().describe('gear: tooth depth, share of its radius (default by teeth)'),
+  mesh: z.string().max(40).optional().describe('gear: id of a gear this one meshes with; code places it touching that gear (x, y ignored), same tooth size, teeth lined up, and turns it the other way at the right ratio when that gear spins'),
+  meshAngle: num(-360, 360).optional().describe('gear with mesh: which side of that gear it sits, degrees (0 right, 90 down, 180 left, -90 up)'),
   motion: BoardMotionSchema.optional().describe('light motion once drawn or on its own word; keep it subtle and on what the line is about'),
 });
 export type BoardElement = z.infer<typeof BoardElementSchema>;

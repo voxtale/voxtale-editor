@@ -8,11 +8,11 @@ import {createContext, useContext, useId, useMemo, type ReactNode} from 'react';
 import {interpolate, random, spring, useCurrentFrame, useVideoConfig} from 'remotion';
 import {curves, clamp, fontFamily, textWidth} from './kit';
 import {bounds, hatchPath, roughPaths} from './rough';
-import {ICONS, mapPath, motionAt, stickFigure, type IconName, type Motion, type MotionFrame, type Pose} from './picture';
+import {followAt, ICONS, mapPath, motionAt, stickFigure, trackPoint, type Follow, type IconName, type Motion, type MotionFrame, type Pose, type Track} from './picture';
 import {PRESETS, readableOn, resolveDrawing, toneColor, type Drawing, type DrawingOverrides, type DrawPreset, type Tone} from './drawing';
 
 export {PRESETS, PRESET_NAMES, resolveDrawing, type Drawing, type DrawingOverrides, type DrawPreset, type Tone} from './drawing';
-export {ICONS, ICON_NAMES, MOTIONS, POSE_NAMES, mapPath, motionAt, pointsPath, type IconName, type Motion, type Pose} from './picture';
+export {followAt, gearDepth, gearPath, gearPitch, gearRatio, ICONS, ICON_NAMES, meshGear, MOTIONS, POSE_NAMES, mapPath, motionAt, pointsPath, track, trackPoint, type Follow, type Gear, type IconName, type Motion, type Pose, type Track} from './picture';
 
 type Ctx = {d: Drawing; ids: {glow: string; soft: string; grain: string}};
 const DrawCtx = createContext<Ctx>({d: PRESETS.blueprint, ids: {glow: '', soft: '', grain: ''}});
@@ -455,6 +455,26 @@ export function Moving({motion, cx, cy, box, seed = 0, children}: {motion?: Time
           fill="none" stroke={d.palette.accent} strokeWidth={Math.max(1.5, d.stroke.width * 0.7)} opacity={Math.sin(Math.PI * q.u)} />
       ))}
     </g>
+  );
+}
+
+/**
+ * What is inside rides a track (px, from `track`): drawn once at (cx, cy),
+ * each copy moved to its place on the track by a transform, so a hand-drawn
+ * line keeps its wobble. `turn` faces it along the track (draw it facing
+ * right). Starts `follow.at` s into the board; speed in px/s.
+ */
+export function Riding({track: tr, follow, turn, cx, cy, children}: {track: Track; follow: Follow & {at: number}; turn?: boolean; cx: number; cy: number; children?: ReactNode}) {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const copies = followAt(follow, frame / fps - follow.at, tr.total, tr.closed);
+  return (
+    <>
+      {copies.map((c, i) => {
+        const p = trackPoint(tr, c.s);
+        return <g key={i} opacity={c.opacity} transform={`translate(${p.x} ${p.y})${turn ? ` rotate(${p.angle})` : ''} translate(${-cx} ${-cy})`}>{children}</g>;
+      })}
+    </>
   );
 }
 
