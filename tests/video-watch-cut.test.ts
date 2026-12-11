@@ -9,7 +9,7 @@ import {clipRefSchema,pipBox} from '@voxtale/editdoc';
 import {ffmpeg,localFrames} from '@voxtale/frames';
 
 import {buildCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
-import {drawPreview,previewShots,previewTimes,PREVIEW_MAX} from '../src/video/editor/agent/preview';
+import {drawPreview,outlineFilter,previewShots,previewTimes,PREVIEW_MAX} from '../src/video/editor/agent/preview';
 import {editorTools,isWatched,type Workspace} from '../src/video/editor/agent/tools';
 import {FFMPEG_FULL_DIRS} from '../src/video/ffmpeg-path';
 
@@ -42,6 +42,16 @@ describe('watch_cut plan',()=>{
     expect(during!.layers[2]!.box).toEqual(pipBox(doc.canvas,'top-left'));
     expect(during!.layers[2]!.t).toBeCloseTo(during!.layers[0]!.t,6);
     expect(during!.notes.join(' ')).toContain('2x');
+  });
+  test('each graphic shows its box, so text running into it shows',()=>{
+    const d=cut(),box={x:0.69,y:0.13,w:0.28,h:0.54};
+    const doc={...d,tracks:{...d.tracks,graphics:[{id:'g1',assetId:'g-list',assetRevision:0,start:1,end:4,owner:'agent' as const,status:'applied' as const,placement:'full' as const}]}} as typeof d;
+    const [shot]=previewShots(doc,[2],hashOf,()=>undefined,undefined,false,id=>id==='g-list'?box:undefined);
+    expect(shot!.outlines).toEqual([{id:'g-list',box}]);
+    expect(shot!.notes.join(' ')).toContain('graphic g-list (full, not drawn, box outlined x 0.69-0.97 y 0.13-0.67)');
+    // A full card measured as covering the frame has nothing to outline.
+    expect(previewShots(doc,[2],hashOf,()=>undefined,undefined,false,()=>null)[0]!.outlines).toBeUndefined();
+    expect(outlineFilter([{box}],640,360)).toBe('drawbox=x=442:y=47:w=179:h=194:color=yellow@0.85:t=2');
   });
   test('a gap in the cut is named',()=>{
     const doc=cut(),end=Math.max(...doc.tracks['a-roll'].map(i=>i.end));

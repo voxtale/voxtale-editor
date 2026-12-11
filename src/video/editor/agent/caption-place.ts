@@ -48,6 +48,18 @@ const PANEL:Record<GraphicItem['placement'],Box|null>={
   center:{x:0.2,y:0.3,w:0.6,h:0.4},
 };
 
+/** A rendered graphic's measured box by asset id: null = draws nothing apart or fills the frame; undefined = not measured. */
+export type GraphicBoxOf=(assetId:string)=>Box|null|undefined;
+
+/**
+ * The box a graphic covers: measured from its render when known (every graphic, a full-frame
+ * overlay with a panel in it too), else the rough box of its placement.
+ */
+export function graphicArea(g:Pick<GraphicItem,'assetId'|'placement'>,boxOf?:GraphicBoxOf):Box|null {
+  const m=boxOf?.(g.assetId);
+  return m!==undefined?m:PANEL[g.placement];
+}
+
 const r3=(n:number)=>Math.round(n*1000)/1000;
 const EPS=1e-9;
 
@@ -109,18 +121,18 @@ export function chooseCaptionY(o:Fit&{prev?:number|undefined}):number {
  * "auto"; with a named position, `y` is cleared. `faceOf` gives the face box
  * (centre and size, source frame fractions) at a source second of a clip.
  */
-export function placeCaptions(doc:EditDoc,faceOf:(clip:string,at:number)=>Face|undefined):EditDoc {
+export function placeCaptions(doc:EditDoc,faceOf:(clip:string,at:number)=>Face|undefined,boxOf?:GraphicBoxOf):EditDoc {
   const caps=doc.tracks.captions;
   if(doc.styleRef.snapshot.brand.captionStyle.position!=='auto') {
     if(!caps.some(c=>c.y!==undefined))return doc;
     return {...doc,tracks:{...doc.tracks,captions:caps.map(({y:_,...c})=>c)}};
   }
   // Text cards dodge the caption band (textPosition); place with the band they will see.
-  const first=placeAt(doc,faceOf,'bottom'),band=captionPlacement(first);
-  return band&&band!=='bottom'?placeAt(doc,faceOf,band):first;
+  const first=placeAt(doc,faceOf,'bottom',boxOf),band=captionPlacement(first);
+  return band&&band!=='bottom'?placeAt(doc,faceOf,band,boxOf):first;
 }
 
-function placeAt(doc:EditDoc,faceOf:(clip:string,at:number)=>Face|undefined,band:string):EditDoc {
+function placeAt(doc:EditDoc,faceOf:(clip:string,at:number)=>Face|undefined,band:string,boxOf?:GraphicBoxOf):EditDoc {
   const caps=doc.tracks.captions,{width:W,height:H}=doc.canvas,brand=doc.styleRef.snapshot.brand;
   const look=captionLook(doc),room=captionRoom(look,doc.canvas),lh=look.fontSize*CAPTION_LINE_HEIGHT/H;
   const at=<T extends {start:number;end:number;status:string}>(xs:T[],t:number)=>shown(xs).find(i=>i.start<=t+1e-6&&t<i.end-1e-6);
@@ -128,7 +140,7 @@ function placeAt(doc:EditDoc,faceOf:(clip:string,at:number)=>Face|undefined,band
   const textBoxes=new Map(shown(doc.tracks.text).map(t=>[t.id,textBox(t.template,t.position,
     {text:textContent(t),brand,captions:band,width:W,height:H,fontSize:textLook(t.template,brand,H,t.look).fontSize})]));
   const panels=(c:CaptionItem)=>[...during(doc.tracks.text,c).map(t=>({id:t.id,box:textBoxes.get(t.id)!})),
-    ...during(doc.tracks.graphics,c).flatMap(g=>{const b=PANEL[g.placement];return b?[{id:g.id,box:b}]:[];})];
+    ...during(doc.tracks.graphics,c).flatMap(g=>{const b=graphicArea(g,boxOf);return b?[{id:g.id,box:b}]:[];})];
   // A stretch: captions in a row on one shot, zoom state and set of cards and panels share a place.
   const key=(c:CaptionItem,ps:{id:string}[])=>{const t=(c.start+c.end)/2;
     return `${at(doc.tracks['a-roll'],t)?.id??'-'}|${at(doc.tracks.zoom,t)?.id??'-'}|${at(doc.tracks['b-roll'],t)?.id??'-'}|${ps.map(p=>p.id).sort().join(',')}`;};

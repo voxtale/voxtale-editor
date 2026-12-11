@@ -34,10 +34,29 @@ export function syncRange(groups: readonly SyncGroup[], clips: readonly Pick<Cli
 }
 
 /** Where a piece's picture comes from: its angle when that clip covers the piece, else its own clip. */
-export function pictureSource(doc: Pick<EditDoc, "groups" | "clips">, item: Pick<ARollItem, "clipId" | "in" | "out" | "angle">): { clipId: string; in: number; out: number; fellBack: boolean } {
-  if (!item.angle || item.angle === item.clipId) return { clipId: item.clipId, in: item.in, out: item.out, fellBack: false };
+export function pictureSource(doc: Pick<EditDoc, "groups" | "clips">, item: Pick<ARollItem, "clipId" | "in" | "out" | "angle" | "mic">): { clipId: string; in: number; out: number; fellBack: boolean } {
+  if (!item.angle || item.angle === item.clipId) {
+    const lead = ownLead(doc, item);
+    if (!lead) return { clipId: item.clipId, in: item.in, out: item.out, fellBack: false };
+    // The clip's own sound stays on word time; its picture is read `lead` later, inside the file.
+    const dur = doc.clips.find(c => c.id === item.clipId)?.duration ?? Infinity, len = item.out - item.in;
+    const inn = Math.max(0, Math.min(item.in + lead, dur - len));
+    return { clipId: item.clipId, in: inn, out: inn + len, fellBack: false };
+  }
   const r = syncRange(doc.groups, doc.clips, item.clipId, item.in, item.out, item.angle);
   return r ? { clipId: item.angle, ...r, fellBack: false } : { clipId: item.clipId, in: item.in, out: item.out, fellBack: true };
+}
+
+/**
+ * A clip's avOffset when the piece plays the clip's own sound and picture.
+ * Words, cuts and captions all run on the sound's time, so there the picture
+ * moves, not the sound: a cut on a word's edge stays on it. A piece heard
+ * through another mic, or shown from another angle, keeps the sound shift
+ * (speechSounds).
+ */
+export function ownLead(doc: Pick<EditDoc, "clips">, item: Pick<ARollItem, "clipId" | "mic" | "angle">): number {
+  if ((item.mic && item.mic !== item.clipId) || (item.angle && item.angle !== item.clipId)) return 0;
+  return doc.clips.find(c => c.id === item.clipId)?.avOffset ?? 0;
 }
 
 /** Where a piece's sound comes from: its mic when that clip covers the piece, else its own clip. */
@@ -142,7 +161,8 @@ export interface HeardSpeech { item: ARollItem; clipId: string; start: number; e
 /**
  * Where each shown a-roll piece is heard: J/L cuts move the span, the mic
  * gives the file (read in step through the group), and that file's avOffset
- * moves its sound later. A piece muted to the -60 dB floor, or whose clip has
+ * moves its sound later. A piece playing its own clip's sound stays on word
+ * time: there avOffset moves the picture (pictureSource). A piece muted to the -60 dB floor, or whose clip has
  * no sound, plays nothing. Render and export both read this.
  */
 export function speechSounds(doc: Pick<EditDoc, "groups" | "clips" | "tracks" | "fps">): HeardSpeech[] {
@@ -154,7 +174,9 @@ export function speechSounds(doc: Pick<EditDoc, "groups" | "clips" | "tracks" | 
     if (!sounding(a.clipId) || a.gainDb <= -60) continue;
     const mic = soundSource(doc, { clipId: a.clipId, in: inn, out: inn + (end - start), mic: a.mic });
     const id = mic.fellBack ? a.clipId : mic.clipId;
-    const shifted = mic.in - (clips.get(id)?.avOffset ?? 0), late = Math.max(0, -shifted);
+    // Own sound and picture: the picture moves instead (pictureSource). Another mic's sound moves.
+    const off = ownLead(doc, a) ? 0 : clips.get(id)?.avOffset ?? 0;
+    const shifted = mic.in - off, late = Math.max(0, -shifted);
     if (late >= end - start) continue;
     out.push({ item: a, clipId: id, start: start + late, end, in: shifted + late, span: end - start, fellBack: mic.fellBack });
   }

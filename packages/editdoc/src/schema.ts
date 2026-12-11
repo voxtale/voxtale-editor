@@ -131,7 +131,10 @@ export const clipRefSchema = z.object({
   /**
    * Seconds the file's sound must be moved later to meet the lips (negative:
    * earlier). A camera that writes its sound ahead of the picture needs a
-   * positive one. Every piece that plays this clip's sound is shifted.
+   * positive one. A piece that plays this clip's own sound and picture keeps
+   * its sound on word time and reads the picture this much later instead, so
+   * cuts made on word edges stay on them; a piece heard through another mic
+   * has that mic's sound shifted.
    */
   avOffset: z.number().min(-2).max(2).optional(),
   /** What ingest read about the picture's colour: a log profile, HDR, full range. */

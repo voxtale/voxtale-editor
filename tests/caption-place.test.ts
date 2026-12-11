@@ -8,7 +8,8 @@ import {captionRoom,captionStyleSchema,clipRefSchema,withCaptionPreset} from '@v
 import {assFont,assScript} from '../src/video/render-edit';
 import {BUNDLED_FONTS} from '../src/video/fonts';
 import {fontFace} from '../src/video/editor/agent/sandbox/remotion/scenes/root';
-import {CAPTION_HOLD,MOUTH_LINE,chooseCaptionY} from '../src/video/editor/agent/caption-place';
+import {CAPTION_HOLD,MOUTH_LINE,chooseCaptionY,graphicArea} from '../src/video/editor/agent/caption-place';
+import {inkBox} from '../src/video/editor/agent/graphic-box';
 import {buildCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import type {FrameHost} from '../src/video/editor/agent/frames';
 import {jobTools,newWorkspace} from '../src/video/editor/agent/session';
@@ -333,5 +334,31 @@ describe('16:9 close-up, real face boxes',()=>{
     for(let i=1;i<caps.length;i++)if(caps[i]!.y!==caps[i-1]!.y)moves++;
     expect(moves).toBeLessThanOrEqual(5);
     expect(CAPTION_HOLD).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('captions dodge every graphic by its measured box',()=>{
+  // 4 frames of an 8x4 alpha grid; `on` cells drawn in `frames` of them.
+  const grid=(on:[number,number][],frames=4)=>{const a=new Uint8Array(4*32);for(let f=0;f<frames;f++)for(const [x,y] of on)a[f*32+y*8+x]=255;return a;};
+  test('inkBox: the drawn panel, as frame shares',()=>{
+    expect(inkBox(grid([[5,1],[7,3]]),8,4)).toEqual({x:5/8,y:1/4,w:3/8,h:3/4});
+  });
+  test('inkBox: nothing drawn, or a full card, gives no box',()=>{
+    expect(inkBox(new Uint8Array(4*32),8,4)).toBeNull();
+    expect(inkBox(grid([[0,0],[7,3]]),8,4)).toBeNull();
+  });
+  test('inkBox: a flash in one frame of many does not count',()=>{
+    const a=grid([[5,1],[6,2]]);
+    for(let f=0;f<4;f++)a[f*32]=0;
+    const long=new Uint8Array(20*32);long.set(a);long[19*32+0]=255;
+    expect(inkBox(long,8,4)).toEqual({x:5/8,y:1/4,w:2/8,h:2/4});
+  });
+  test('graphicArea: the measured box over the placement guess; a full card covers nothing to dodge',()=>{
+    // Dec 11: the list was a full-frame render_graphic with its panel on the right; full meant no box.
+    const box={x:0.69,y:0.13,w:0.28,h:0.54};
+    expect(graphicArea({assetId:'g-list',placement:'full'},id=>id==='g-list'?box:undefined)).toEqual(box);
+    expect(graphicArea({assetId:'g-card',placement:'full'},()=>null)).toBeNull();
+    expect(graphicArea({assetId:'g-old',placement:'right'},()=>undefined)).toEqual({x:0.54,y:0.2,w:0.44,h:0.6});
+    expect(graphicArea({assetId:'g-old',placement:'full'})).toBeNull();
   });
 });

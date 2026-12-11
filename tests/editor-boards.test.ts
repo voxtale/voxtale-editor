@@ -3,7 +3,7 @@ import {mkdtemp,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {applyStagePatch,newEditDoc,packSequence,type ARollItem,type ClipRef,type EditDoc} from '@voxtale/editdoc';
-import {boardTokens,cueBoard,driftedBoards} from '../src/video/editor/agent/board';
+import {beatTimes,beatWords,boardTokens,cueBoard,driftedBoards} from '../src/video/editor/agent/board';
 import {checkScene} from '../src/video/editor/agent/scene-check';
 import type {Job} from '../src/video/editor/agent/cut';
 import {contrast,PRESETS,resolveDrawing} from '../src/video/editor/agent/sandbox/remotion/scenes/drawing';
@@ -107,4 +107,30 @@ describe('folder pointer',()=>{
     expect(await findPointer(deep)).toEqual({file,style:'my-channel'});
     expect(JSON.parse(await readFile(file,'utf8'))).toEqual({note:'keep',style:'my-channel'});
   });
+});
+
+describe('graphic beats through the cut',()=>{
+  test('beatWords finds every word and subWord, once, in order',()=>{
+    expect(beatWords({left:{word:3},right:{word:8,items:[{word:9},{word:3}]},title:{subWord:2}})).toEqual([3,8,9,2]);
+  });
+  test('a compare side lands on its word in the edit, not in the raw footage',()=>{
+    // Dec 11: "Lab" was cued on raw time and landed 2.5 s late. Words 5-7 cut: word 8 plays 3 s earlier.
+    const raw=beatTimes(job,undefined,{clip:'cam',word:1},[3,8]);
+    expect(raw.times).toEqual([2,7]);
+    const r=beatTimes(job,cut([[0.5,4.5],[7.5,12]]),{clip:'cam',word:1},[3,8,6]);
+    expect(r.times[0]).toBeCloseTo(2,5);
+    expect(r.times[1]).toBeCloseTo(4,5);
+    expect(r.at.get(6)).toBeNull();
+  });
+  test('a recut moves a template or scene: drift names it',()=>{
+    const cued={kind:'template' as const,anchor:{clip:'cam',word:1},seconds:10,stills:[],cues:[{word:3},{word:8}],times:[2,7]};
+    expect(driftedBoards(job,undefined,{g2:{cued}})).toEqual([]);
+    expect(driftedBoards(job,cut([[0.5,4.5],[7.5,12]]),{g2:{cued}})).toEqual([{id:'g2',moved:1,cut:0}]);
+  });
+});
+
+test('WordStack takes word ids for its beats (code turns them into times through the cut)',()=>{
+  const p=BUILTIN_SCENES.WordStack.schema.safeParse({...BUILTIN_SCENES.WordStack.defaults,words:[3,8,9]});
+  expect(p.success).toBe(true);
+  expect(BUILTIN_SCENES.WordStack.schema.safeParse({...BUILTIN_SCENES.WordStack.defaults,words:[1.5]}).success).toBe(false);
 });

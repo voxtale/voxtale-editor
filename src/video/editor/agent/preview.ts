@@ -7,6 +7,8 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {lerpKeys,pipBox,trackAt,zoomAt,type EditDoc} from '@voxtale/editdoc';
 import type {FrameHost} from './frames';
+import {graphicArea,type GraphicBoxOf} from './caption-place';
+import type {Box as FrameBox} from './face-text';
 
 /** A still's mask: the person (subject) plus or minus picked objects (fractions of the still). */
 export interface StillMask {subject:boolean;objects:{mode:'add'|'remove';points?:[number,number][];exclude?:[number,number][];box?:[number,number,number,number]}[]}
@@ -41,6 +43,8 @@ export interface PreviewShot {
     shift?:{x:number;y:number};
     /** What goes back over it, when picked objects shape the mask: the person (subject) and the objects on this clip. */
     mask?:StillMask}[];
+  /** Boxes of the graphics up at `t` (measured, else by placement), outlined over the frame so captions or text running into them show. */
+  outlines?:{id:string;box:FrameBox}[];
   /** Brand logos up at `t`, drawn last: the image file, top-left and width as fractions of the canvas. */
   logos?:{file:string;x:number;y:number;w:number;opacity:number}[];
   /** What is on screen and in the mix, in words. */
@@ -67,13 +71,13 @@ export function previewTimes(start:number,end:number,count:number):number[] {
  * template text are drawn over the frames (watch_cut draws them with libass).
  */
 export function previewShots(doc:EditDoc,times:number[],hashOf:(clipId:string)=>string|undefined,webmOf:(assetId:string)=>string|undefined,
-  logoOf:(clipId:string)=>string|undefined=()=>undefined,textDrawn=false):PreviewShot[] {
+  logoOf:(clipId:string)=>string|undefined=()=>undefined,textDrawn=false,boxOf?:GraphicBoxOf):PreviewShot[] {
   const drawn=textDrawn?'':' (not drawn)';
   const kind=new Map(doc.clips.map(c=>[c.id,c.kind]));
   const reframe=new Map(doc.clips.flatMap(c=>c.kind==='video'&&c.reframe?.keys.length?[[c.id,c.reframe] as const]:[]));
   const center=(clipId:string,t:number)=>{const r=reframe.get(clipId);return r?{center:lerpKeys(r.keys,t,k=>k.x)}:{};};
   return times.map(t=>{
-    const layers:PreviewLayer[]=[],notes:string[]=[],graphics:PreviewShot['graphics']=[];
+    const layers:PreviewLayer[]=[],notes:string[]=[],graphics:PreviewShot['graphics']=[],outlines:NonNullable<PreviewShot['outlines']>=[];
     const a=on(doc.tracks['a-roll'],t)[0];
     const speaker=a&&kind.get(a.clipId)==='video'?hashOf(a.clipId):undefined;
     const at=a?a.in+(t-a.start):0;
@@ -101,7 +105,10 @@ export function previewShots(doc:EditDoc,times:number[],hashOf:(clipId:string)=>
       const behind=!!speaker&&(!!g.behindSubject||objects.some(o=>o.mode==='add'));
       if(webm)graphics.push({webm,t:t-g.start,...(behind?{behind:true}:{}),...(behind&&objects.length?{mask:{subject:!!g.behindSubject,objects}}:{}),...(sh&&(sh.dx||sh.dy)?{shift:{x:sh.dx,y:sh.dy}}:{})});
       const what=g.behindSubject?(objects.length?', behind the speaker and picked objects':', behind the speaker'):objects.some(o=>o.mode==='add')?', behind picked objects':'';
-      notes.push(`graphic ${g.assetId} (${g.placement}${what}${webm?'':', not drawn'})`);
+      const box=graphicArea(g,boxOf);
+      if(box)outlines.push({id:g.assetId,box});
+      const where=box?`, box outlined x ${box.x.toFixed(2)}-${(box.x+box.w).toFixed(2)} y ${box.y.toFixed(2)}-${(box.y+box.h).toFixed(2)}`:'';
+      notes.push(`graphic ${g.assetId} (${g.placement}${what}${webm?'':', not drawn'}${where})`);
     }
     const logos:NonNullable<PreviewShot['logos']>=[];
     for(const l of (doc.logos??[]).filter(l=>kind.get(l.clipId)==='image'&&l.start<=t+1e-6&&t<l.end-1e-6)) {
@@ -113,11 +120,16 @@ export function previewShots(doc:EditDoc,times:number[],hashOf:(clipId:string)=>
     const cap=on(doc.tracks.captions,t)[0];
     if(cap)notes.push(`caption "${cap.text}"${drawn}`);
     if(on(doc.tracks.music,t).length)notes.push('music');
-    return {t,layers,graphics,...(logos.length?{logos}:{}),notes};
+    return {t,layers,graphics,...(outlines.length?{outlines}:{}),...(logos.length?{logos}:{}),notes};
   });
 }
 
 const even=(x:number)=>Math.max(2,Math.round(x/2)*2);
+
+/** ffmpeg drawbox chain outlining each box (frame fractions) on a cw x ch frame. */
+export function outlineFilter(boxes:{box:FrameBox}[],cw:number,ch:number):string {
+  return boxes.map(({box:b})=>`drawbox=x=${Math.round(b.x*cw)}:y=${Math.round(b.y*ch)}:w=${Math.max(2,Math.round(b.w*cw))}:h=${Math.max(2,Math.round(b.h*ch))}:color=yellow@0.85:t=2`).join(',');
+}
 
 /** Columns of a watch sheet: six tall frames or four wide ones to a row. */
 export const sheetCols=(canvas:{width:number;height:number})=>canvas.height>canvas.width?6:4;
@@ -201,6 +213,11 @@ export async function drawPreview(o:{shots:PreviewShot[];canvas:{width:number;he
       last=`o${idx}`;
       idx+=2;
       s.notes.push(s.graphics.some(g=>g.mask)?'mask (speaker and picked objects) cut out over the graphic':'speaker cut out over the graphic');
+    }
+    // Each graphic's box, outlined: where it sits over its whole run, even mid-entrance or when it was not drawn.
+    if(s.outlines?.length) {
+      graph.push(`[${last}]${outlineFilter(s.outlines,cw,ch)}[b${idx}]`);
+      last=`b${idx}`;
     }
     // The brand logo over everything so far, its own shape and see-through kept, as the render draws it.
     for(const l of s.logos??[]) {

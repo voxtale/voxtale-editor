@@ -79,12 +79,21 @@ describe('planRender multicam',()=>{
     expect(p.pictures[1]!.box!.x).toBeLessThan(400);
     expect(p.pictures[1]!.box!.y).toBeLessThan(400);
   });
-  it('moves the sound by the clip avOffset',()=>{
+  it('own sound stays on word time; avOffset moves the picture',()=>{
+    // Dec 11 blip: the sound moved 0.19 s, so every piece lost the end of its last word.
     const d=doc({});
-    const later=parseEditDoc({...d,clips:d.clips.map(c=>c.id==='wide'?{...c,avOffset:0.1}:c)}).doc;
-    expect(planRender(later,media).sounds[0]!.in).toBeCloseTo(3.9,6);
-    const early=parseEditDoc({...d,clips:d.clips.map(c=>c.id==='wide'?{...c,avOffset:-0.2}:c)}).doc;
-    expect(planRender(early,media).sounds[0]!.in).toBeCloseTo(4.2,6);
+    const later=planRender(parseEditDoc({...d,clips:d.clips.map(c=>c.id==='wide'?{...c,avOffset:0.1}:c)}).doc,media);
+    expect(later.sounds[0]!.in).toBeCloseTo(4,6);
+    expect(later.pictures.find(p=>p.itemId==='a1')!.in).toBeCloseTo(4.1,6);
+    const early=planRender(parseEditDoc({...d,clips:d.clips.map(c=>c.id==='wide'?{...c,avOffset:-0.2}:c)}).doc,media);
+    expect([early.sounds[0]!.in,early.pictures.find(p=>p.itemId==='a1')!.in]).toEqual([4,3.8]);
+  });
+  it('a piece heard through another mic moves that mic\'s sound',()=>{
+    const d=doc({mic:'lav'});
+    const p=planRender(parseEditDoc({...d,clips:d.clips.map(c=>c.id==='lav'||c.id==='wide'?{...c,avOffset:0.1}:c)}).doc,media);
+    expect(p.pictures.find(x=>x.itemId==='a1')!.in).toBe(4);
+    // wide 4 is lav 2; lav's sound moves 0.1 later, so it is read from 1.9.
+    expect(p.sounds[0]!.in).toBeCloseTo(1.9,6);
   });
 });
 

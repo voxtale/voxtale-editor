@@ -53,7 +53,8 @@ export const FlashSchema = z.object({
 
 export const WordStackSchema = z.object({
   text: z.string().describe('words in arrival order; *word* = key word (key font and colour)'),
-  times: z.string().describe('one time per word (s from start); empty = one word every `every` s'),
+  times: z.string().describe('one time per word (s from start); empty = one word every `every` s; set by code from `words`'),
+  words: z.array(z.number().int()).max(40).optional().describe('word id each word lands on (anchor clip); code turns them into `times` through the cut and follows recuts. Prefer to times'),
   every: num(0.05, 1, 0.01), ...xy, width: num(0.2, 1, 0.01), height: num(0.1, 1, 0.01), seed: num(1, 99),
   font: font(), fontWeight: weight(), fontSize: num(30, 240), color: color('Text'),
   keyFont: font(), keyItalic: z.boolean(), keySize: num(40, 400), keyColor: color('Key word'),

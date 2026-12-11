@@ -3,7 +3,7 @@
 // The agent picks words; code snaps, pads and validates (Timeline-Bench: never let the
 // agent's own "done" be the judge).
 import {placeLogos,type LogoPlacement} from './logo';
-import {placeCaptions} from './caption-place';
+import {placeCaptions,type GraphicBoxOf} from './caption-place';
 import {jumpCuts,planZoom,reframeFor,settleZooms,zoomGap,type EyesAt} from '../../zoom';
 import type {StoryClip} from '../../story-edit';
 import {planAudio,type MusicCues,type SfxHit} from '../../audio';
@@ -166,6 +166,8 @@ export interface Overlays {wordFixes?:WordFix[];graphics?:GraphicPlacement[];cap
   eyesAt?:EyesAt;
   /** Face box at a source second when the index has none (found with the eyes); places "auto" captions. */
   faceAt?:(clip:string,t:number)=>Face|undefined;
+  /** A rendered graphic's measured box (graphic-box), so auto captions dodge where it really draws. */
+  graphicBox?:GraphicBoxOf;
   /** The brand logo (place_logo): its image clip and where and when it shows. */
   logo?:{ref:ClipRef;items:LogoPlacement[]};
   /** Output frame shape (set_frame): "9:16", "1:1"...; absent = the main clip's shape. */
@@ -505,7 +507,7 @@ export function buildCut(job:Job,segments:Segment[],o:Overlays={}):EditDoc {
   if(o.logo?.items.length)doc={...doc,logos:placeLogos(job,doc,o.logo.ref,o.logo.items)};
   const built=parseEditDoc(withMotionTracks(applyMulticam(applyStacks(doc,o.stacks),job,o.multicam),o.motionTracks)).doc;
   // Captions on "auto" sit clear of the face on screen, so after every picture change above.
-  return placeCaptions(built,(clip,at)=>{const c=job.clips.find(x=>x.ref.id===clip);return (c&&faceAt(c,at))??o.faceAt?.(clip,at);});
+  return placeCaptions(built,(clip,at)=>{const c=job.clips.find(x=>x.ref.id===clip);return (c&&faceAt(c,at))??o.faceAt?.(clip,at);},o.graphicBox);
 }
 
 /**
