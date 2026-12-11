@@ -70,6 +70,8 @@ export interface At {folder:string;dir:string}
 export const projectAt=(folder:string,dir?:string):At=>{const f=resolve(folder);return {folder:f,dir:resolve(f,dir??'.edit')};};
 const projectFile=(a:At)=>join(a.dir,'project.json');
 const sessionFile=(a:At)=>join(a.dir,'session.json');
+/** The doc as watch_cut last showed it, so changed:true after a resume still looks only where the edit moved on. */
+const seenFile=(a:At)=>join(a.dir,'seen.json');
 export const hasProject=(a:At)=>existsSync(projectFile(a));
 /** A cut was made here (edit.json is written on the first cut). */
 export const hasEdit=(a:At)=>existsSync(join(a.dir,'edit.json'));
@@ -335,6 +337,7 @@ export async function openProject(a:At,o:OpenOptions,log:Log):Promise<void> {
     ...(Object.keys(proxies).length?{proxies}:{}),...(multicam?{multicam}:{}),...(Object.keys(paired).length?{paired}:{})} satisfies Project,null,1));
   await writeFile(join(a.dir,'state.json'),'{}');
   await writeFile(sessionFile(a),'{}');
+  await rm(seenFile(a),{force:true});
   // Starting over: the last edit is not the creator's to keep.
   await rm(join(a.dir,'edit.json'),{force:true});
   await rm(join(a.dir,AGENT_EDIT),{force:true});
@@ -430,6 +433,8 @@ export async function loadProject(a:At,ports:Ports={}):Promise<{p:Project;ws:Wor
   if(ws.segments.length)await save(ws);
   // Rebuilding the cut from saved state is not an edit: keep the count, so a watch_cut still counts at finish.
   Object.assign(ws,session);
+  const seen=await readJson<unknown>(seenFile(a),null);
+  if(seen)try {ws.seenDoc=parseEditDoc(seen).doc;} catch {}
   return {p,ws};
 }
 
@@ -456,6 +461,7 @@ export async function keepProject(a:At,p:Project,ws:Workspace):Promise<void> {
     ...(ws.watchAsked?{watchAsked:true}:{}),...(ws.captionLookKept?{captionLookKept:true}:{}),
     ...(ws.eyeCache?.size?{eyes:[...ws.eyeCache]}:{})};
   await writeFile(sessionFile(a),JSON.stringify(session));
+  if(ws.seenDoc)await writeFile(seenFile(a),JSON.stringify(ws.seenDoc));
 }
 
 export const visibleTools=jobTools;

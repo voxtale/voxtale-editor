@@ -293,13 +293,22 @@ function Board(p: P<typeof BoardSchema>) {
     return [cx + dx * Math.min(1, k), cy + dy * Math.min(1, k)];
   };
   const center = (ref: string | undefined): [number, number] => point(ref, undefined);
+  // The board's own area: a panel is one side of the frame, so the title sits inside it, never on the speaker.
+  const pw = Math.round(W * 0.56), room = d.board.mode === 'panel' ? {x: p.panel === 'left' ? 0 : W - pw, w: pw} : {x: 0, w: W};
+  const titleX = (e: BoardElement) => {
+    const x = e.x === undefined ? undefined : e.x * W, margin = room.w * (room.w < W ? 0.08 : 0.078);
+    return x === undefined || x < room.x || x > room.x + room.w * 0.6 ? room.x + margin : x;
+  };
+  const titleRoom = (e: BoardElement) => room.x + room.w - titleX(e) - room.w * 0.05;
+  // Pills: never smaller than reads on a phone or a 720p frame.
+  const pillSize = (e: BoardElement) => Math.max(e.size ?? 0, Math.round(H * 0.045));
   return (
     <AbsoluteFill>
       <DrawBoard tokens={d} durationFrames={p.durationFrames} panel={p.panel}>
         {els.map((e, i) => {
           const at = e.at, tone = e.tone, k = `${i}`;
           switch (e.kind) {
-            case 'title': return <BoardTitle key={k} x={(e.x ?? 0.078) * W} y={(e.y ?? 0.176) * H} text={e.text ?? ''} {...(e.sub ? {kicker: e.sub} : {})} at={at} {...(e.size ? {size: e.size} : {})} />;
+            case 'title': return <BoardTitle key={k} x={titleX(e)} y={(e.y ?? 0.176) * H} text={e.text ?? ''} {...(e.sub ? {kicker: e.sub} : {})} at={at} {...(e.size ? {size: e.size} : {})} maxWidth={titleRoom(e)} />;
             case 'box': {const r = rect(e, 0.24, 0.24); return <Box key={k} {...r} {...(e.text ? {label: e.text} : {})} {...(e.sub ? {sub: e.sub} : {})} at={at} {...(tone ? {tone} : {})} index={i} {...(e.size ? {size: e.size} : {})} />;}
             case 'arrow': {
               const a = center(e.from), b = center(e.to);
@@ -307,7 +316,7 @@ function Board(p: P<typeof BoardSchema>) {
             }
             case 'text': return <Label key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} text={e.text ?? ''} at={at} size={e.size ?? 34} {...(tone ? {tone} : {})} {...(e.w ? {maxWidth: e.w * W} : {})} />;
             case 'badge': return <Badge key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} text={e.text ?? String(i)} at={at} {...(tone ? {tone} : {})} {...(e.size ? {r: e.size / 2} : {})} />;
-            case 'pill': return <Pill key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} text={e.text ?? ''} at={at} {...(tone ? {tone} : {})} />;
+            case 'pill': return <Pill key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} text={e.text ?? ''} at={at} {...(tone ? {tone} : {})} size={pillSize(e)} />;
             case 'terminal': return <Terminal key={k} {...rect(e, 0.36, 0.36)} lines={e.lines ?? (e.text ? [e.text] : [])} at={at} {...(e.sub ? {title: e.sub} : {})} />;
             case 'file': {const r = rect(e, 0.078, 0.176); return <FileCard key={k} {...r} {...(e.text ? {name: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;}
             case 'window': return <Window key={k} {...rect(e, 0.4, 0.45)} {...(e.text ? {title: e.text} : {})} at={at} index={i} />;

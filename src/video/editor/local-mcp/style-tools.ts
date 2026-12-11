@@ -109,24 +109,43 @@ export function styleTools(h:StyleToolsHost):McpTool[] {
         return {text:`Brand of ${saved.slug}: ${JSON.stringify(saved.info.brand)}${h.current()?.ws.job.styleUse?.slug===saved.slug?' (new graphics in this edit use it; colours on captions take effect at the next open)':''}`};
       }},
 
-    {name:'set_drawing',description:`Set a style's look for drawn diagram boards (render_scene Board): a preset (${PRESET_NAMES.join(', ')}; default blueprint) and only the tokens you pass, kept in style.json "drawing". Unset colours and fonts come from the brand (ink from text, accent from accent, board from background), then the preset; contrast is fixed by code. Returns the tokens and a sample board, so the look is checked before any video. reset:true starts again from the preset.`,
-      input:{style:z.string(),preset:z.enum(PRESET_NAMES).optional(),
+    {name:'set_drawing',description:`Set the look of drawn diagram boards (render_scene Board): a preset (${PRESET_NAMES.join(', ')}; default blueprint; sketch is hand-drawn) and only the tokens you pass. scope "project" (the default unless you name a style): this edit only, kept in the project, over whatever style the edit follows. scope "style": kept in the style folder's style.json "drawing", so every edit in that style gets it (only when the creator wants their style changed). Unset colours and fonts come from the brand (ink from text, accent from accent, board from background), then the preset; contrast is fixed by code. Returns the tokens and a sample board, so the look is checked before any video. reset:true starts again from the preset.`,
+      input:{scope:z.enum(['project','style']).optional().describe('project (default without style): this edit only; style: the style folder, shared by every edit in it'),
+        style:z.string().optional().describe('scope style: which style folder (default the edit\'s); naming one means scope style'),preset:z.enum(PRESET_NAMES).optional(),
         palette:DrawingOverridesSchema.shape.palette,board:DrawingOverridesSchema.shape.board,stroke:DrawingOverridesSchema.shape.stroke,
         fill:DrawingOverridesSchema.shape.fill,radius:DrawingOverridesSchema.shape.radius,shadow:DrawingOverridesSchema.shape.shadow,
         fonts:DrawingOverridesSchema.shape.fonts,motion:DrawingOverridesSchema.shape.motion,
         reset:z.boolean().optional().describe('drop the changes kept so far first')},
-      run:async({style,reset,...given})=>{
-        const s=await mustStyle(await h.root(),style);
+      run:async({scope,style,reset,...given})=>{
         const asked=DrawingOverridesSchema.parse(Object.fromEntries(Object.entries(given).filter(([,v])=>v!==undefined)));
+        const c=h.current();
+        const sampleOf=async(d:{tokens:Drawing;fonts:{family:string;file:string}[];files:{name:string;path:string}[]})=>
+          h.sample?await h.sample(d.tokens,{fonts:d.fonts,files:d.files}).catch((e:Error)=>({error:e.message})):{error:'no graphics renderer here'};
+        const shown=(sample:{png:Uint8Array}|{error:string})=>'png' in sample?'Sample board below (near its end, over grey where the board is see-through).':`No sample: ${sample.error.split('\n').slice(-3).join(' ')}`;
+        if((scope??(style?'style':'project'))==='project') {
+          if(!c)return {text:'No edit open: open or resume first, or name a style (scope style) to change a style folder.',isError:true};
+          const drawing=deep(reset?{}:c.ws.job.drawing??{},asked);
+          c.ws.job.drawing=drawing;
+          await c.keep();
+          const use=c.ws.job.styleUse;
+          const r=boardTokens(use,undefined,drawing);
+          const sample=await sampleOf({tokens:r.tokens,fonts:r.brandFonts,files:use?.graphics?.files??[]});
+          return {text:[`Drawing of this edit (kept in the project, over ${use?`style ${use.slug}`:'the default look'}: ${JSON.stringify(drawing)}):`,drawingText(r.tokens,drawing),
+            'Boards rendered from now on in this edit use it; the style folder is unchanged.',shown(sample)].join('\n'),
+            ...('png' in sample?{images:[{data:sample.png,mime:'image/png'}]}:{})};
+        }
+        const slug=styleOfEdit(style);
+        if(!slug)return {text:'This edit follows no style folder: name one with style, or leave scope out to set this edit\'s own look.',isError:true};
+        const s=await mustStyle(await h.root(),slug);
         const drawing=deep(reset?{}:s.info.drawing??{},asked);
         const saved=await saveInfo(s,{...s.info,drawing});
         await refresh(saved.slug);
         const d=styleDrawing(saved);
-        const sample=h.sample?await h.sample(d.tokens,{fonts:d.fonts,files:d.files}).catch((e:Error)=>({error:e.message})):{error:'no graphics renderer here'};
-        const using=h.current()?.ws.job.styleUse?.slug===saved.slug;
-        return {text:[`Drawing of ${saved.slug} (style.json "drawing": ${JSON.stringify(drawing)}):`,drawingText(d.tokens,drawing),
-          using?'Boards rendered from now on in this edit use it.':'',
-          'png' in sample?'Sample board below (near its end, over grey where the board is see-through).':`No sample: ${sample.error.split('\n').slice(-3).join(' ')}`].filter(Boolean).join('\n'),
+        const sample=await sampleOf(d);
+        const using=c?.ws.job.styleUse?.slug===saved.slug;
+        return {text:[`Drawing of style ${saved.slug} (style.json "drawing": ${JSON.stringify(drawing)}):`,drawingText(d.tokens,drawing),
+          using?`Boards rendered from now on in this edit use it${c?.ws.job.drawing?' (under this edit\'s own drawing, which still wins)':''}.`:'',
+          shown(sample)].filter(Boolean).join('\n'),
           ...('png' in sample?{images:[{data:sample.png,mime:'image/png'}]}:{})};
       }},
 

@@ -65,6 +65,26 @@ export function previewTimes(start:number,end:number,count:number):number[] {
 }
 
 /**
+ * `times` with each graphic in [start,end] seen once fully drawn: a graphic
+ * no frame lands on (or lands on before it has drawn) takes the nearest frame
+ * not already moved, at `shownAt` seconds into it (default 0.8). Spread
+ * frames alone miss short graphics or catch a board before its parts land.
+ */
+export function withGraphicTimes(doc:EditDoc,times:number[],start:number,end:number,shownAt:(assetId:string)=>number|undefined=()=>undefined):number[] {
+  const out=[...times],moved=new Set<number>();
+  for(const g of on(doc.tracks.graphics,start).concat(doc.tracks.graphics.filter(g=>g.status!=='suggested'&&g.start>start&&g.start<end)).filter((g,i,a)=>a.indexOf(g)===i)) {
+    const len=g.end-g.start;
+    const best=g.start+Math.min(shownAt(g.assetId)??0.8,Math.max(len-0.2,len/2));
+    if(out.some(x=>x>=best-0.05&&x<g.end-0.1))continue;
+    const t=Math.round(Math.min(Math.max(best,start),end-0.01)*100)/100;
+    const free=out.map((x,k)=>({x,k})).filter(o=>!moved.has(o.k)).sort((a,b)=>Math.abs(a.x-t)-Math.abs(b.x-t))[0];
+    if(!free)break;
+    out[free.k]=t;moved.add(free.k);
+  }
+  return out.sort((a,b)=>a-b);
+}
+
+/**
  * What the render shows at each output second. `hashOf` gives a clip's hash
  * when it has a picture; `webmOf` a graphic's rendered file on this machine;
  * `logoOf` a logo clip's image file on this machine. `textDrawn`: captions and

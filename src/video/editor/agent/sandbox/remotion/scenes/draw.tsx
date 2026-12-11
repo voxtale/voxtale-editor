@@ -4,10 +4,11 @@
 // drawn by their dash offset, text typed), pop, drop (paper settling) or type.
 // Nothing exits; the whole board fades at the end. Coordinates are design px
 // (short side 1080).
-import {createContext, useContext, useId, type ReactNode} from 'react';
+import {createContext, useContext, useId, useMemo, type ReactNode} from 'react';
 import {interpolate, random, spring, useCurrentFrame, useVideoConfig} from 'remotion';
 import {curves, clamp, fontFamily, textWidth} from './kit';
-import {PRESETS, resolveDrawing, toneColor, type Drawing, type DrawingOverrides, type DrawPreset, type Tone} from './drawing';
+import {bounds, hatchPath, roughPaths} from './rough';
+import {PRESETS, readableOn, resolveDrawing, toneColor, type Drawing, type DrawingOverrides, type DrawPreset, type Tone} from './drawing';
 
 export {PRESETS, PRESET_NAMES, resolveDrawing, type Drawing, type DrawingOverrides, type DrawPreset, type Tone} from './drawing';
 
@@ -135,9 +136,18 @@ export function Line({d: path, at, color, width, seconds, dashed}: {d: string; a
   const p = useDrawOn(at, seconds);
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
-  if (!traced(d) && frame < (at - d.motion.lead) * fps) return null;
   const sw = width ?? d.stroke.width;
+  const rough = d.stroke.style === 'rough';
+  // Rough: two hand passes; the wobble is seeded by the path, so it holds still from frame to frame.
+  const passes = useMemo(() => (rough ? roughPaths(path, {amp: Math.max(1.6, sw * 0.8)}) : []), [rough, path, sw]);
+  if (!traced(d) && frame < (at - d.motion.lead) * fps) return null;
   const dash = traced(d) ? {pathLength: 1, strokeDasharray: dashed ? undefined : '1 1', strokeDashoffset: dashed ? undefined : 1 - p, opacity: dashed ? p : 1} : {};
+  if (rough) return (
+    <g>
+      {passes.map((q, i) => <path key={i} d={q} fill="none" stroke={color ?? d.palette.ink} strokeWidth={i ? sw * 0.7 : sw} strokeLinecap="round" strokeLinejoin="round"
+        {...(dashed ? {strokeDasharray: `${sw * 3} ${sw * 3}`} : {})} {...dash} />)}
+    </g>
+  );
   return <path d={path} fill="none" stroke={strokeColor(d, color ?? d.palette.ink)} strokeWidth={sw} strokeLinecap={d.stroke.cap} strokeLinejoin={d.stroke.cap === 'round' ? 'round' : 'miter'}
     {...(dashed ? {strokeDasharray: `${sw * 3} ${sw * 3}`} : {})} {...dash} filter={d.stroke.style === 'glow' ? `url(#${ids.glow})` : undefined} />;
 }
@@ -157,9 +167,11 @@ export function Label({x, y, text, at, size = 34, tone = 'ink', font = 'label', 
 }
 
 /** Board title, top left: a small kicker, the title, and a rule under it. */
-export function Title({x = 150, y = 190, text, kicker, at, size = 60}: {x?: number; y?: number; text: string; kicker?: string; at: number; size?: number}) {
+export function Title({x = 150, y = 190, text, kicker, at, size: asked = 60, maxWidth}: {x?: number; y?: number; text: string; kicker?: string; at: number; size?: number; maxWidth?: number}) {
   const {d} = useContext(DrawCtx);
   const family = fontFamily(d.fonts.title);
+  // Too wide for its room (a panel): a smaller size, never past it.
+  const size = maxWidth ? fitSize(cased(d, text), family, d.fonts.titleWeight, asked, maxWidth / (d.fonts.case === 'upper' ? 1.08 : 1)) : asked;
   const w = textWidth(cased(d, text), `${d.fonts.titleWeight} ${size}px ${family}`) * (d.fonts.case === 'upper' ? 1.08 : 1);
   const rule = d.stroke.style === 'ink' ? Math.min(160, w) : w;
   const e = useEnter(at, x + w / 2, y);
@@ -173,6 +185,25 @@ export function Title({x = 150, y = 190, text, kicker, at, size = 60}: {x?: numb
   );
 }
 
+/** Hachure or scribble fill: slanted pen strokes over `shape` (a path), clipped to it, drawn on with `p`. */
+export function Hatch({shape, color, p, kind}: {shape: string; color: string; p: number; kind: 'hachure' | 'scribble'}) {
+  const {d} = useContext(DrawCtx);
+  const id = `h${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const strokes = useMemo(() => {
+    const b = bounds(shape), gap = Math.max(9, Math.min(18, Math.min(b.w, b.h) / 6));
+    const h = hatchPath(b, {kind, gap});
+    return d.stroke.style === 'rough' ? roughPaths(h, {amp: 1.2, passes: 1})[0]! : h;
+  }, [shape, kind, d.stroke.style]);
+  if (p <= 0) return null;
+  return (
+    <g>
+      <defs><clipPath id={id}><path d={shape} /></clipPath></defs>
+      <path d={strokes} clipPath={`url(#${id})`} fill="none" stroke={color} strokeWidth={Math.max(1.5, d.stroke.width * 0.65)} strokeLinecap="round" strokeOpacity={0.85}
+        pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - p} />
+    </g>
+  );
+}
+
 /** A box: label in the middle, a sub-label under it; fill and shadow from the tokens. `index` picks the fill in turn. */
 export function Box({x, y, w, h, label, sub, at, tone = 'ink', index = 0, size}: {
   x: number; y: number; w: number; h: number; label?: string; sub?: string; at: number; tone?: Tone; index?: number; size?: number;
@@ -182,6 +213,7 @@ export function Box({x, y, w, h, label, sub, at, tone = 'ink', index = 0, size}:
   const e = useEnter(at, x + w / 2, y + h / 2, index + 1);
   const r = Math.min(d.radius, h / 2), col = toneColor(d, tone);
   const fills = d.palette.fills, solid = fills[index % fills.length]!;
+  const hatched = d.fill === 'hachure' || d.fill === 'scribble';
   const fill = d.fill === 'solid' ? solid : d.fill === 'paper' ? cardFace(d) : d.fill === 'tint' ? col : 'none';
   const fillOpacity = d.fill === 'tint' ? 0.12 : 1;
   const fillIn = traced(d) ? interpolate(p, [0.6, 1], [0, 1], clamp) : 1;
@@ -192,6 +224,7 @@ export function Box({x, y, w, h, label, sub, at, tone = 'ink', index = 0, size}:
   return (
     <g opacity={e.opacity} transform={e.transform}>
       {d.shadow === 'hard' && <path d={rect} transform="translate(14 14)" fill={d.palette.ink} opacity={fillIn} />}
+      {hatched && <Hatch shape={rect} color={solid} p={traced(d) ? interpolate(p, [0.5, 1], [0, 1], clamp) : 1} kind={d.fill as 'hachure' | 'scribble'} />}
       {fill !== 'none' && <path d={rect} fill={fill} fillOpacity={fillOpacity * fillIn} filter={d.shadow === 'soft' ? `url(#${ids.soft})` : undefined} />}
       {tab > 0 && <path d={`M${x} ${y + tab}V${y + r}${r ? `A${r} ${r} 0 0 1 ${x + r} ${y}` : ''}H${x + w - r}${r ? `A${r} ${r} 0 0 1 ${x + w} ${y + r}` : ''}V${y + tab}Z`} fill={solid} opacity={fillIn} />}
       {d.stroke.style !== 'cut' && <Line d={rect} at={at} color={col} />}
@@ -245,27 +278,33 @@ export function Arrow({from, to, at, label, bend = 0, tone = 'accent', dashed}: 
       {d.preset === 'blueprint' && <circle cx={x1} cy={y1} r={5} fill={d.board.background} stroke={col} strokeWidth={2.5} opacity={dotIn} />}
       {label && (d.preset === 'editorial' || d.preset === 'paper'
         ? <Pill x={lx} y={ly - 10} text={label} at={at + 0.2} />
-        : <Label x={lx} y={ly} text={label} at={at + 0.2} size={28} tone={tone} font="code" />)}
+        : <Label x={lx} y={ly} text={label} at={at + 0.2} size={d.stroke.style === 'rough' ? 32 : 28} tone={tone} font={d.stroke.style === 'rough' ? 'label' : 'code'} />)}
     </g>
   );
 }
 
-/** A rounded tag with a word on it (editorial and paper labels). */
-export function Pill({x, y, text, at, tone = 'accent'}: {x: number; y: number; text: string; at: number; tone?: Tone}) {
+/** A rounded tag with a word on it: a filled face and an outline in its tone, so it reads on any ground. `size`: the text, px (default 32). */
+export function Pill({x, y, text, at, tone = 'accent', size = 32}: {x: number; y: number; text: string; at: number; tone?: Tone; size?: number}) {
   const {d, ids} = useContext(DrawCtx);
-  const family = fontFamily(d.fonts.label), fs = 32;
-  const w = textWidth(cased(d, text), `${d.fonts.labelWeight} ${fs}px ${family}`) + 56, h = 60;
+  const family = fontFamily(d.fonts.label), fs = size;
+  const w = textWidth(cased(d, text), `${d.fonts.labelWeight} ${fs}px ${family}`) + fs * 1.75, h = Math.round(fs * 1.85);
   const e = useEnter(at, x, y, Math.round(x));
-  const bg = d.preset === 'editorial' ? toneColor(d, tone) : cardFace(d);
-  const fg = d.preset === 'editorial' ? '#ffffff' : toneColor(d, tone);
+  const col = toneColor(d, tone);
+  const bg = d.preset === 'editorial' ? col : cardFace(d);
+  const fg = d.preset === 'editorial' ? '#ffffff' : readable(col, bg);
+  const edge = d.stroke.style === 'ink' ? d.palette.ink : col, ew = d.stroke.style === 'ink' ? 6 : Math.max(3, d.stroke.width);
+  const shape = `M${x - w / 2 + h / 2} ${y - h / 2}H${x + w / 2 - h / 2}A${h / 2} ${h / 2} 0 0 1 ${x + w / 2 - h / 2} ${y + h / 2}H${x - w / 2 + h / 2}A${h / 2} ${h / 2} 0 0 1 ${x - w / 2 + h / 2} ${y - h / 2}Z`;
   return (
-    <g opacity={e.opacity} transform={`${e.transform ?? ''} rotate(${d.preset === 'editorial' ? -4 : 3} ${x} ${y})`}>
-      <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={h / 2} fill={bg} stroke={d.stroke.style === 'ink' ? d.palette.ink : 'none'} strokeWidth={6}
-        filter={d.shadow === 'soft' ? `url(#${ids.soft})` : undefined} />
-      <text x={x} y={y + 1} textAnchor="middle" dominantBaseline="middle" fontFamily={family} fontWeight={d.fonts.labelWeight} fontSize={fs} fill={fg}>{cased(d, text)}</text>
+    <g opacity={e.opacity} transform={`${e.transform ?? ''} rotate(${d.preset === 'editorial' ? -4 : d.stroke.style === 'rough' ? -1.5 : 3} ${x} ${y})`}>
+      <path d={shape} fill={bg} filter={d.shadow === 'soft' ? `url(#${ids.soft})` : undefined} />
+      {d.stroke.style === 'rough' ? <Line d={shape} at={at} color={edge} width={ew} /> : <path d={shape} fill="none" stroke={edge} strokeWidth={ew} />}
+      <text x={x} y={y + 1} textAnchor="middle" dominantBaseline="middle" fontFamily={family} fontWeight={Math.max(d.fonts.labelWeight, 600)} fontSize={fs} fill={fg}>{cased(d, text)}</text>
     </g>
   );
 }
+
+/** `fg`, darkened or lightened until it reads on `bg`. */
+const readable = (fg: string, bg: string) => readableOn(fg, bg, 4.5);
 
 /** A small round badge with a number or a word: step markers. */
 export function Badge({x, y, text, at, tone = 'accent', r = 30}: {x: number; y: number; text: string; at: number; tone?: Tone; r?: number}) {

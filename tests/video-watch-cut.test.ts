@@ -9,8 +9,8 @@ import {clipRefSchema,pipBox} from '@voxtale/editdoc';
 import {ffmpeg,localFrames} from '@voxtale/frames';
 
 import {buildCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
-import {drawPreview,outlineFilter,previewShots,previewTimes,PREVIEW_MAX} from '../src/video/editor/agent/preview';
-import {editorTools,isWatched,type Workspace} from '../src/video/editor/agent/tools';
+import {drawPreview,outlineFilter,previewShots,previewTimes,withGraphicTimes,PREVIEW_MAX} from '../src/video/editor/agent/preview';
+import {afterFinishText,editorTools,isWatched,type Workspace} from '../src/video/editor/agent/tools';
 import {FFMPEG_FULL_DIRS} from '../src/video/ffmpeg-path';
 
 // Text is drawn with libass: Homebrew's ffmpeg-full, or an ffmpeg named in the env.
@@ -52,6 +52,27 @@ describe('watch_cut plan',()=>{
     // A full card measured as covering the frame has nothing to outline.
     expect(previewShots(doc,[2],hashOf,()=>undefined,undefined,false,()=>null)[0]!.outlines).toBeUndefined();
     expect(outlineFilter([{box}],640,360)).toBe('drawbox=x=442:y=47:w=179:h=194:color=yellow@0.85:t=2');
+  });
+  test('every graphic in the stretch gets a frame once it is drawn',()=>{
+    const d=cut(),g=(id:string,start:number,end:number)=>({id:`g-${id}`,assetId:id,assetRevision:0,start,end,owner:'agent' as const,status:'applied' as const,placement:'full' as const});
+    // Dec 11: spread frames missed short boards, or caught them before their parts landed.
+    const doc={...d,tracks:{...d.tracks,graphics:[g('board',2.2,4.6),g('late',6.1,6.9)]}} as typeof d;
+    const t=withGraphicTimes(doc,previewTimes(0,8,4),0,8,id=>id==='board'?2:undefined);
+    expect(t).toHaveLength(4);
+    expect(t).toContain(4.2);
+    // A graphic shorter than its settle time is looked at before it leaves.
+    expect(t.some(x=>x>=6.1&&x<6.9)).toBe(true);
+    // One already caught fully drawn keeps the spread frames.
+    expect(withGraphicTimes(doc,[1,3,4.3,6.7],0,8,id=>id==='board'?2:undefined)).toEqual([1,3,4.3,6.7]);
+  });
+  test('after finish, a watched fix keeps finish; an unwatched one names what to watch',()=>{
+    const ws={edits:5,watchedAt:5,unseen:[],finished:{summary:'s',problems:[],edits:5}} as never as Workspace;
+    expect(afterFinishText(ws)).toBe('');
+    Object.assign(ws,{edits:6,unseen:[[2,4.5]]});
+    expect(afterFinishText(ws)).toContain('2.0-4.5s');
+    expect(afterFinishText(ws)).toContain('finish stands');
+    ws.unseen=[];
+    expect(afterFinishText(ws)).toMatch(/^Changed since finish and watched: finish stands/);
   });
   test('a gap in the cut is named',()=>{
     const doc=cut(),end=Math.max(...doc.tracks['a-roll'].map(i=>i.end));

@@ -22,6 +22,7 @@ export const BUNDLED_FONTS:BundledFont[]=[
   {family:'Anton',faces:one('Anton'),note:'heavy condensed, one weight'},
   {family:'Bangers',faces:one('Bangers'),note:'comic caps, one weight'},
   {family:'Permanent Marker',faces:one('Permanent Marker'),note:'hand marker, one weight'},
+  {family:'Kalam',faces:ramp('Kalam',[400,700]),note:'calm handwriting; the sketch board look'},
   {family:'Abril Fatface',faces:one('Abril Fatface'),note:'high-contrast display serif, one weight'},
   {family:'Pixelify Sans',faces:one('Pixelify Sans'),note:'pixel art, one weight'},
 ];

@@ -25,6 +25,7 @@ FONTS = [
     ('ofl/anton', 'OFL.txt', 'OFL-Anton.txt', ['Anton-Regular.ttf']),
     ('ofl/bangers', 'OFL.txt', 'OFL-Bangers.txt', ['Bangers-Regular.ttf']),
     ('ofl/abrilfatface', 'OFL.txt', 'OFL-AbrilFatface.txt', ['AbrilFatface-Regular.ttf']),
+    ('ofl/kalam', 'OFL.txt', 'OFL-Kalam.txt', ['Kalam-Regular.ttf', 'Kalam-Bold.ttf']),
     ('apache/permanentmarker', 'LICENSE.txt', 'LICENSE-PermanentMarker.txt', ['PermanentMarker-Regular.ttf']),
 ]
 

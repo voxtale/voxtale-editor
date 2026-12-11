@@ -4,7 +4,7 @@
 // preset < brand < overrides, then fixes contrast so no tweak hides a label.
 import {z} from 'zod/v4';
 
-export const PRESET_NAMES = ['blueprint', 'editorial', 'neon', 'paper'] as const;
+export const PRESET_NAMES = ['blueprint', 'editorial', 'neon', 'paper', 'sketch'] as const;
 export type DrawPreset = (typeof PRESET_NAMES)[number];
 export const DEFAULT_PRESET: DrawPreset = 'blueprint';
 
@@ -20,8 +20,8 @@ export const DrawingSchema = z.object({
     texture: z.enum(['grid', 'dots', 'paper', 'none']),
     mode: z.enum(['card', 'panel', 'transparent']).describe('card: full-frame board; panel: board on one side, speaker on the other; transparent: lines over the footage'),
   }),
-  stroke: z.object({width: z.number().min(1).max(14), style: z.enum(['clean', 'glow', 'ink', 'cut']), cap: z.enum(['square', 'round'])}),
-  fill: z.enum(['none', 'tint', 'solid', 'paper']),
+  stroke: z.object({width: z.number().min(1).max(14), style: z.enum(['clean', 'glow', 'ink', 'cut', 'rough']).describe('rough: hand-drawn, two wobbly passes per line, the same on every frame'), cap: z.enum(['square', 'round'])}),
+  fill: z.enum(['none', 'tint', 'solid', 'paper', 'hachure', 'scribble']).describe('hachure: slanted pen lines; scribble: one zigzag pen line'),
   radius: z.number().min(0).max(40),
   shadow: z.enum(['none', 'hard', 'soft', 'glow']),
   fonts: z.object({title: z.string(), label: z.string(), code: z.string(), case: z.enum(['upper', 'as-is']),
@@ -86,6 +86,15 @@ export const PRESETS: Record<DrawPreset, Drawing> = {
     stroke: {width: 3, style: 'cut', cap: 'round'}, fill: 'paper', radius: 10, shadow: 'soft',
     fonts: {title: 'Poppins', label: 'Poppins', code: 'JetBrains Mono', case: 'as-is', titleWeight: 700, labelWeight: 600},
     motion: {draw: 'drop', shapeSeconds: 0.55, charsPerSecond: 26, lead: 0.2},
+  },
+  // E: hand drawn on white: wobbly double-pass pen lines, hachure fills, handwriting; traced on.
+  sketch: {
+    preset: 'sketch',
+    palette: {ink: '#22252b', muted: '#5c6370', accent: '#d9480f', good: '#2f8a4a', warn: '#c77700', bad: '#c43131', fills: ['#f2b84b', '#7fb2de', '#8cc98a', '#ec8f96']},
+    board: {background: '#fcfbf7', background2: '#f4f1e8', texture: 'none', mode: 'card'},
+    stroke: {width: 3, style: 'rough', cap: 'round'}, fill: 'hachure', radius: 12, shadow: 'none',
+    fonts: {title: 'Kalam', label: 'Kalam', code: 'JetBrains Mono', case: 'as-is', titleWeight: 700, labelWeight: 400},
+    motion: {draw: 'trace', shapeSeconds: 0.6, charsPerSecond: 20, lead: 0.2},
   },
 };
 

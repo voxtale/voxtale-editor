@@ -38,7 +38,9 @@ export interface Job {id:string;name:string;clips:JobClip[];style:EditStyle;targ
   /** The creator's timed notes on the last version, moved onto its speech (./notes.ts). */
   notes?:import('./notes').PlacedNote[];
   /** How calm or tight the cut runs (set_pace); absent = the style's own pace, as always. */
-  pace?:EditPace}
+  pace?:EditPace;
+  /** This edit's own drawing look for boards (set_drawing scope project), over the style's. */
+  drawing?:import('./sandbox/remotion/scenes/drawing').DrawingOverrides}
 /**
  * `pace`: how tight this stretch runs (the pause limit inside it and the breath at its edges).
  * `hold`: seconds of the pause after its last word to keep, a beat for a line to land.
@@ -121,6 +123,8 @@ const LINE_MIN=0.8;
 export const ZOOM_CURVE_SECONDS=0.3;
 /** `placement` comes from the rendered graphic (its `place`), not from the agent. */
 export interface GraphicPlacement {id:string;clip:string;word:number;seconds:number;placement?:GraphicItem['placement'];reason:string;fade?:Fade;
+  /** Times the graphic shown was rendered again: a revision is a change on screen, for watch and finish. */
+  revision?:number;
   /** Rendered graphic shown, when a variant was chosen over `id` (which stays the placement's handle). */
   shows?:string;
   /** Other rendered graphics to try here. */
@@ -666,7 +670,7 @@ function placeGraphics(job:Job,doc:EditDoc,gs:GraphicPlacement[]):GraphicItem[] 
     if(t===undefined)continue;  // its anchor word was cut
     const start=snap(t,doc.fps),stop=snap(Math.min(end,t+g.seconds),doc.fps);
     if(stop<=start)continue;
-    out.push({id:`g-${g.id}`,assetId:g.shows??g.id,assetRevision:0,start,end:stop,owner:'agent',stage:'agent',
+    out.push({id:`g-${g.id}`,assetId:g.shows??g.id,assetRevision:g.revision??0,start,end:stop,owner:'agent',stage:'agent',
       status:'applied',placement:g.placement??'full',...fadeFields(g.fade,stop-start),...(g.behindSubject?{behindSubject:true}:{}),
       ...(g.maskObjects?.length?{maskObjects:g.maskObjects.map(({clip,...o})=>({...o,clipId:clip}))}:{}),
       ...(g.variants?.length?{variants:g.variants.map(v=>({assetId:v.id,assetRevision:0,...(v.placement?{placement:v.placement}:{})}))}:{}),reason:g.reason.slice(0,300),evidence:[{kind:'word',ref:`${g.clip}:${g.word}`}]});

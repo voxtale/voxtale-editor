@@ -12,7 +12,8 @@ import {buildCut,checkCut,styleOf,type Job,type Segment} from '../src/video/edit
 import type {FrameHost} from '../src/video/editor/agent/frames';
 import {jobTools,newWorkspace} from '../src/video/editor/agent/session';
 import {wordsInCut} from '../src/video/editor/agent/pace-tools';
-import {keepProject,projectAt} from '../src/video/editor/local-mcp/project';
+import {keepProject,loadProject,projectAt} from '../src/video/editor/local-mcp/project';
+import {changedMoments} from '../src/video/editor/agent/changes';
 import {newVersion,restoreVersion} from '../src/video/editor/local-mcp/versions';
 
 const ref=(id:string)=>clipRefSchema.parse({id,hash:createHash('sha256').update(id).digest('hex'),name:`${id}.mov`,kind:'video',role:'a-roll',roleSource:'creator',
@@ -203,5 +204,20 @@ describe('versions keep the pace',()=>{
     const up=parseEditDoc(old).doc;
     expect(up.version).toBe(EDITDOC_VERSION);
     expect(up.pace).toBeUndefined();
+  });
+});
+
+describe('resume keeps what the agent watched and its drawing look',()=>{
+  test('changed:true after a resume compares with the last watch; set_drawing\'s project look comes back',async()=>{
+    const {a,ws,call}=await start();
+    await call('set_cut',{segments:[{clip:'c1',from:0,to:39}]});
+    ws.seenDoc=structuredClone(ws.doc!);
+    ws.job.drawing={preset:'sketch'};
+    await keepProject(a,{job:ws.job,sources:{}} as never,ws);
+    expect(existsSync(join(a.dir,'seen.json'))).toBe(true);
+    const back=(await loadProject(a)).ws;
+    expect(back.seenDoc?.tracks['a-roll'].length).toBe(ws.doc!.tracks['a-roll'].length);
+    expect(changedMoments(back.seenDoc,back.doc!)).toEqual([]);
+    expect(back.job.drawing).toEqual({preset:'sketch'});
   });
 });

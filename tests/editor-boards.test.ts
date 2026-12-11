@@ -3,7 +3,12 @@ import {mkdtemp,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {applyStagePatch,newEditDoc,packSequence,type ARollItem,type ClipRef,type EditDoc} from '@voxtale/editdoc';
-import {beatTimes,beatWords,boardTokens,cueBoard,driftedBoards} from '../src/video/editor/agent/board';
+import {existsSync} from 'node:fs';
+import {beatTimes,beatWords,boardTokens,cueBoard,cuedShown,driftedBoards} from '../src/video/editor/agent/board';
+import {bounds,flatten,hatchPath,roughPaths} from '../src/video/editor/agent/sandbox/remotion/scenes/rough';
+import type {Workspace} from '../src/video/editor/agent/tools';
+import {styleTools} from '../src/video/editor/local-mcp/style-tools';
+import {BUNDLED_FONTS} from '../src/video/fonts';
 import {checkScene} from '../src/video/editor/agent/scene-check';
 import type {Job} from '../src/video/editor/agent/cut';
 import {contrast,PRESETS,resolveDrawing} from '../src/video/editor/agent/sandbox/remotion/scenes/drawing';
@@ -133,4 +138,89 @@ test('WordStack takes word ids for its beats (code turns them into times through
   const p=BUILTIN_SCENES.WordStack.schema.safeParse({...BUILTIN_SCENES.WordStack.defaults,words:[3,8,9]});
   expect(p.success).toBe(true);
   expect(BUILTIN_SCENES.WordStack.schema.safeParse({...BUILTIN_SCENES.WordStack.defaults,words:[1.5]}).success).toBe(false);
+});
+
+describe('hand-drawn look',()=>{
+  test('sketch is a preset: rough strokes, hachure fill, Kalam lettering; blueprint stays the default',()=>{
+    const d=resolveDrawing([{preset:'sketch'}]);
+    expect(d.stroke.style).toBe('rough');
+    expect(d.fill).toBe('hachure');
+    expect(d.fonts.title).toBe('Kalam');
+    expect(resolveDrawing([]).preset).toBe('blueprint');
+    // rough works on any preset.
+    expect(resolveDrawing([{preset:'neon'},{stroke:{style:'rough'}}]).stroke.style).toBe('rough');
+    expect(BUILTIN_SCENES.Board.schema.safeParse({...BUILTIN_SCENES.Board.defaults,style:{preset:'sketch',fill:'scribble'}}).success).toBe(true);
+  });
+  test('Kalam ships with the renderer, under its OFL',()=>{
+    for(const f of ['Kalam-Regular.ttf','Kalam-Bold.ttf','OFL-Kalam.txt'])expect(existsSync(join(import.meta.dir,'..','apps','editor-mcp','fonts',f))).toBe(true);
+    expect(BUNDLED_FONTS.some(f=>f.family==='Kalam')).toBe(true);
+  });
+  test('flatten reads lines, curves and arcs, closed or open',()=>{
+    const [box]=flatten('M10 10 H110 V60 H10 Z');
+    expect(box!.closed).toBe(true);
+    expect(box!.pts[0]).toEqual([10,10]);
+    expect(box!.pts).toContainEqual([110,60]);
+    const [arc]=flatten('M0 0 A50 50 0 0 1 100 0');
+    expect(arc!.closed).toBe(false);
+    // The half circle bulges 50 px off its chord.
+    expect(Math.max(...arc!.pts.map(([,y])=>Math.abs(y)))).toBeCloseTo(50,0);
+  });
+  test('rough strokes: two passes, the same every frame, a new shape a new wobble',()=>{
+    const d='M10 10 L300 10 L300 200 Z';
+    const a=roughPaths(d),b=roughPaths(d);
+    expect(a).toHaveLength(2);
+    expect(a).toEqual(b);
+    expect(a[0]).not.toBe(a[1]);
+    expect(roughPaths('M10 10 L300 12 L300 200 Z')[0]).not.toBe(a[0]);
+    // The wobble, and the closing stroke's overrun past its start, stay near the shape.
+    const pts=a.flatMap(p=>[...p.matchAll(/-?\d+(?:\.\d+)?/g)].map(m=>+m[0]));
+    expect(Math.min(...pts)).toBeGreaterThan(-20);
+    expect(Math.max(...pts)).toBeLessThan(320);
+  });
+  test('hatch fills the box in parallel lines; scribble is one zigzag path',()=>{
+    const box={x:0,y:0,w:200,h:100};
+    const h=hatchPath(box);
+    expect((h.match(/M/g)??[]).length).toBeGreaterThan(5);
+    expect(hatchPath(box)).toBe(h);
+    const s=hatchPath(box,{kind:'scribble'});
+    expect((s.match(/M/g)??[]).length).toBe(1);
+    expect(bounds('M0 0 L200 100').w).toBe(200);
+  });
+});
+
+describe('a board is watched once drawn',()=>{
+  test('cuedShown: just after the last part lands, clear of the exit',()=>{
+    expect(cuedShown([0.2,1.5,null,2.4],8)).toBeCloseTo(3.3,6);
+    expect(cuedShown([0.2,7.5],8)).toBeCloseTo(7.55,6);
+    expect(cuedShown([],4)).toBeCloseTo(0.9,6);
+  });
+});
+
+describe('drawing look per project',()=>{
+  test('boardTokens: this edit\'s own drawing over the style\'s, under the board\'s own style',()=>{
+    const use={slug:'s',dir:'/x',lines:[],rules:[],drawing:[{preset:'editorial' as const,radius:4}]} as never;
+    expect(boardTokens(use,undefined,{preset:'sketch'}).tokens.preset).toBe('sketch');
+    expect(boardTokens(use,undefined,{radius:20}).tokens).toMatchObject({preset:'editorial',radius:20});
+    expect(boardTokens(use,{preset:'neon'},{preset:'sketch'}).tokens.preset).toBe('neon');
+    expect(boardTokens(undefined,undefined,{preset:'paper'}).tokens.preset).toBe('paper');
+  });
+  test('set_drawing keeps the look in the open edit by default; naming a style changes the style',async()=>{
+    const root=await mkdtemp(join(tmpdir(),'draw-scope-'));
+    let kept=0;
+    const ws={job:{id:'j',name:'J',clips:[]}} as never as Workspace;
+    const tools=styleTools({root:async()=>root,current:()=>({ws,keep:async()=>{kept++;}})});
+    const run=(args:object)=>tools.find(t=>t.name==='set_drawing')!.run(args as never,{progress:()=>{}} as never);
+    const r=await run({preset:'sketch'});
+    expect(r.isError).toBeFalsy();
+    expect(r.text).toContain('Drawing of this edit');
+    expect(ws.job.drawing).toEqual({preset:'sketch'});
+    expect(kept).toBe(1);
+    await run({stroke:{width:4}});
+    expect(ws.job.drawing).toEqual({preset:'sketch',stroke:{width:4}});
+    // No style folder behind this edit: the style scope says so.
+    expect((await run({scope:'style',preset:'neon'})).isError).toBe(true);
+    // No edit open: the project scope cannot be kept.
+    const none=styleTools({root:async()=>root,current:()=>undefined});
+    expect((await none.find(t=>t.name==='set_drawing')!.run({preset:'paper'} as never,{progress:()=>{}} as never)).isError).toBe(true);
+  });
 });

@@ -242,7 +242,7 @@ with `VOXTALE_GRAPHICS=off`.
 
 Fonts in `fonts/` load into every graphic and draw captions and cards the
 same on any machine: Inter, Montserrat, Poppins, Oswald, Bebas Neue, Anton,
-Bangers, Permanent Marker, Abril Fatface, Pixelify Sans (pixel art). Licences
+Bangers, Permanent Marker, Kalam (calm handwriting), Abril Fatface, Pixelify Sans (pixel art). Licences
 and sources: `THIRD_PARTY_NOTICES.md`; `tools/fetch-fonts.py` fetches them
 again at the pinned commit.
 

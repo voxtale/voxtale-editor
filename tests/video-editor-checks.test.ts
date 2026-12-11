@@ -73,6 +73,34 @@ describe('changed moments',()=>{
   });
 });
 
+describe('changed moments: graphics',()=>{
+  const withGraphics=(doc:EditDoc,gs:{id:string;start:number;end:number;rev?:number}[]):EditDoc=>({...doc,tracks:{...doc.tracks,
+    graphics:gs.map(g=>({id:`g-${g.id}`,assetId:g.id,assetRevision:g.rev??0,start:g.start,end:g.end,owner:'agent' as const,stage:'agent',status:'applied' as const,placement:'full' as const}))}}) as EditDoc;
+  test('a graphic is looked at where it shows most, not as it enters',async()=>{
+    const {ws}=await start();
+    const before=structuredClone(ws.doc!),after=withGraphics(ws.doc!,[{id:'board',start:10,end:18}]);
+    expect(changedMoments(before,after)[0]!.t).toBeCloseTo(10.8,2);
+    expect(changedMoments(before,after,CHANGED_MAX,id=>id==='board'?5.2:undefined)[0]!.t).toBeCloseTo(15.2,2);
+  });
+  test('a graphic rendered again under its id counts, even where its times stayed',async()=>{
+    const {ws}=await start();
+    const before=withGraphics(ws.doc!,[{id:'board',start:10,end:18}]);
+    expect(changedMoments(before,withGraphics(ws.doc!,[{id:'board',start:10,end:18}]))).toEqual([]);
+    expect(changedMoments(before,withGraphics(ws.doc!,[{id:'board',start:10,end:18,rev:1}]))).toHaveLength(1);
+  });
+  test('first watch: zooms do not crowd graphics out',async()=>{
+    const {ws,call}=await start();
+    await call('set_zooms',{spans:[{clip:'c1',from:2,to:6,why:'z'}]});
+    const z=ws.doc!.tracks.zoom.find(x=>x.owner==='agent')!;
+    const zooms=Array.from({length:7},(_,k)=>({...z,id:`z${k}`,start:0.5+k*4,end:3+k*4}));
+    const doc=withGraphics({...ws.doc!,tracks:{...ws.doc!.tracks,zoom:zooms}},[{id:'a',start:6,end:9},{id:'b',start:18,end:21}]);
+    const m=changedMoments(undefined,doc);
+    expect(m).toHaveLength(CHANGED_MAX);
+    expect(m.filter(x=>x.why.startsWith('graphic ')).map(x=>x.why)).toEqual(['graphic a','graphic b']);
+    expect(m.some(x=>x.rank===0)).toBe(true);
+  });
+});
+
 describe('contrast maths',()=>{
   test('WCAG luminance and ratio',()=>{
     expect(contrast(luminance(255,255,255),luminance(0,0,0))).toBeCloseTo(21,5);

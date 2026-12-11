@@ -24,6 +24,16 @@ export interface BoardRecord {
   times:(number|null)[];
 }
 
+/**
+ * Seconds into a timed graphic (board or cued panel) when all of it is drawn:
+ * just after its last part lands, kept clear of the exit fade. A frame taken
+ * earlier shows a bare ground.
+ */
+export function cuedShown(times:(number|null)[],seconds:number):number {
+  const last=Math.max(0,...times.filter((t):t is number=>t!==null));
+  return Math.max(0,Math.min(seconds-0.45,last+0.9));
+}
+
 export interface Cued {elements:BoardElement[];times:(number|null)[];dropped:string[];late:string[]}
 
 /** One timed part of a graphic: a spoken word (anchor clip, or `clip`), or fixed seconds from its start. */
@@ -102,17 +112,17 @@ export function cueBoard(job:Job,doc:EditDoc|undefined,anchor:{clip:string;word:
   return {elements:elementsKept,times,dropped,late};
 }
 
-/** Where an edit's drawing look comes from, lowest first: the folder pointer's, then the edit style's. */
-export function styleLayers(use:StyleUse|undefined):DrawingOverrides[] {
-  return use?.drawing??[];
+/** Where an edit's drawing look comes from, lowest first: the folder pointer's, then the edit style's, then the edit's own (set_drawing scope project). */
+export function styleLayers(use:StyleUse|undefined,project?:DrawingOverrides):DrawingOverrides[] {
+  return [...use?.drawing??[],...(project?[project]:[])];
 }
 
-/** The board's look: preset < brand < folder pointer < edit style < the board's own `style` prop. */
-export function boardTokens(use:StyleUse|undefined,own:DrawingOverrides|undefined):{tokens:Drawing;brandFonts:{family:string;file:string}[]} {
+/** The board's look: preset < brand < folder pointer < edit style < this edit's own drawing < the board's own `style` prop. */
+export function boardTokens(use:StyleUse|undefined,own:DrawingOverrides|undefined,project?:DrawingOverrides):{tokens:Drawing;brandFonts:{family:string;file:string}[]} {
   const files=use?.graphics?.files??[],font=(f?:string)=>f&&files.some(x=>x.name===f)?f:undefined;
   const heading=font(use?.brandFonts?.heading),body=font(use?.brandFonts?.body);
   const brandFonts=[...(heading?[{family:'BrandHeading',file:`brand/${heading}`}]:[]),...(body?[{family:'BrandBody',file:`brand/${body}`}]:[])];
-  const tokens=resolveDrawing([...styleLayers(use),own],{...(use?.brandColors?{colors:use.brandColors}:{}),fonts:{...(heading?{heading:'BrandHeading'}:{}),...(body?{body:'BrandBody'}:{})}});
+  const tokens=resolveDrawing([...styleLayers(use,project),own],{...(use?.brandColors?{colors:use.brandColors}:{}),fonts:{...(heading?{heading:'BrandHeading'}:{}),...(body?{body:'BrandBody'}:{})}});
   return {tokens,brandFonts};
 }
 

@@ -36,7 +36,7 @@ const GRAPHIC=['start','end','assetId','assetRevision','placement'];
 const CAPTION=['start','end','text'];
 
 /** The changed moments of `after` against `before` (none = the agent has not watched yet: everything counts). */
-export function changedMoments(before:EditDoc|undefined,after:EditDoc,max=CHANGED_MAX):Moment[] {
+export function changedMoments(before:EditDoc|undefined,after:EditDoc,max=CHANGED_MAX,shownAt?:(assetId:string)=>number|undefined):Moment[] {
   const end=Math.max(0,...after.tracks['a-roll'].map(i=>i.end),...after.tracks.voiceover.map(i=>i.end));
   const inCut=(t:number)=>t>=0&&t<end-1e-3;
   const out:Moment[]=[];
@@ -52,7 +52,8 @@ export function changedMoments(before:EditDoc|undefined,after:EditDoc,max=CHANGE
   for(const x of fresh(before?.tracks.text,after.tracks.text,TEXT))
     out.push({t:x.start+Math.min(SETTLED,(x.end-x.start)/2),rank:1,why:`text ${x.template} "${x.text}"`});
   for(const g of fresh(before?.tracks.graphics,after.tracks.graphics,GRAPHIC))
-    out.push({t:g.start+Math.min(SETTLED,(g.end-g.start)/2),rank:1,why:`graphic ${g.assetId}`});
+    // Where it shows most (a board once its parts have landed), else just after it enters.
+    out.push({t:g.start+Math.min(shownAt?.(g.assetId)??SETTLED,Math.max((g.end-g.start)-0.2,(g.end-g.start)/2)),rank:1,why:`graphic ${g.assetId}`});
   const caps=shown(after.tracks.captions);
   const lookChanged=before&&JSON.stringify(before.styleRef.snapshot.brand.captionStyle)!==JSON.stringify(after.styleRef.snapshot.brand.captionStyle);
   // A new look shows on any line: the longest one, mid-sentence.
@@ -62,12 +63,18 @@ export function changedMoments(before:EditDoc|undefined,after:EditDoc,max=CHANGE
   // Captions taken away: the frame is bare there now.
   const gone=line?undefined:fresh(after.tracks.captions,before?.tracks.captions??[],CAPTION).sort((a,b)=>(b.end-b.start)-(a.end-a.start))[0];
   if(gone)out.push({t:(gone.start+gone.end)/2,rank:2,why:`caption removed "${gone.text}"`});
-  const kept:Moment[]=[];
-  for(const m of out.filter(m=>inCut(m.t)).sort((a,b)=>a.rank-b.rank||a.t-b.t)) {
-    if(kept.length>=max)break;
-    if(kept.some(k=>Math.abs(k.t-m.t)<NEAR))continue;
-    kept.push({...m,t:r2(m.t)});
+  // Framing first, but graphics keep up to half the frames: on a first watch
+  // the zooms alone would fill them all.
+  const all=out.filter(m=>inCut(m.t)).sort((a,b)=>a.rank-b.rank||a.t-b.t);
+  const graphics=all.filter(m=>m.why.startsWith('graphic ')).length;
+  const framing=max-Math.min(graphics,Math.floor(max/2));
+  const kept:Moment[]=[],skipped:Moment[]=[];
+  const take=(m:Moment)=>{if(kept.length<max&&!kept.some(k=>Math.abs(k.t-m.t)<NEAR))kept.push({...m,t:r2(m.t)});};
+  for(const m of all) {
+    if(m.rank===0&&kept.filter(k=>k.rank===0).length>=framing){skipped.push(m);continue;}
+    take(m);
   }
+  for(const m of skipped)take(m);
   return kept.sort((a,b)=>a.t-b.t);
 }
 

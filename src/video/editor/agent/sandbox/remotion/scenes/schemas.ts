@@ -90,13 +90,13 @@ export const BoardElementSchema = z.object({
   lines: z.array(z.string().max(120)).max(12).optional().describe('terminal lines, typed one after another'),
   from: z.string().optional().describe('arrow: element id or "x,y" (fractions)'), to: z.string().optional(),
   bend: num(-400, 400).optional(), dashed: z.boolean().optional(),
-  side: z.enum(['down', 'up', 'left', 'right']).optional().describe('brace: which way it opens'),
-  tone: z.enum(TONES).optional(), size: num(12, 200).optional(),
+  side: z.enum(['down', 'up', 'left', 'right']).optional().describe('brace: the side it sits on, its point and label facing out: down (default; under a span starting at x,y, w wide), up (over it), left or right (beside a span h tall)'),
+  tone: z.enum(TONES).optional(), size: num(12, 200).optional().describe('text px; pill at least 4.5% of the frame height'),
 });
 export type BoardElement = z.infer<typeof BoardElementSchema>;
 
 export const BoardSchema = z.object({
-  style: DrawingOverridesSchema.describe('one-off look: {preset: blueprint|editorial|neon|paper, palette, board:{mode: card|panel|transparent}, ...}; over the edit\'s style'),
+  style: DrawingOverridesSchema.describe('one-off look: {preset: blueprint|editorial|neon|paper|sketch, stroke:{style: clean|glow|ink|cut|rough}, fill: none|tint|solid|paper|hachure|scribble, palette, board:{mode: card|panel|transparent}, ...}; over the edit\'s style'),
   panel: z.enum(['left', 'right']).describe('board.mode panel: which side the board takes'),
   elements: z.array(BoardElementSchema).min(1).max(40),
   tokens: DrawingSchema.optional().describe('set by code: the resolved look'),
@@ -137,7 +137,7 @@ export const BUILTIN_SCENES = {
     defaults: {text: 'Let me show you how *3D* this can look', times: '', every: 0.22, x: 0.5, y: 0.45, width: 0.6, height: 0.3, seed: 1, font: 'Inter', fontWeight: 700, fontSize: 90, color: '#ffffff', keyFont: 'Inter', keyItalic: true, keySize: 220, keyColor: '#ffffff', zoom: 0.25, blur: 24, shadowBlur: 20, shadowOpacity: 0.4},
   },
   Board: {
-    schema: BoardSchema, about: 'Drawn diagram that builds up as it is said: each element lands on its own word and draws on (blueprint, editorial, neon or paper look). Up to 90 s.',
+    schema: BoardSchema, about: 'Drawn diagram that builds up as it is said: each element lands on its own word and draws on (blueprint, editorial, neon, paper or hand-drawn sketch look). Up to 90 s.',
     defaults: {style: {}, panel: 'right', elements: [{kind: 'title', text: 'Title', at: 0}]},
   },
   Flash: {

@@ -38,12 +38,34 @@ export function alphaArgs(webm:string,out:string):string[] {
   return ['-c:v','libvpx-vp9','-i',webm,'-vf',`fps=${RATE},alphaextract,scale=${BOX_GRID.w}:${BOX_GRID.h}:flags=area`,'-f','rawvideo','-pix_fmt','gray','-y',out];
 }
 
-/** Measure a rendered graphic's box (see inkBox); undefined when it cannot be measured. */
-export async function graphicBox(ff:(args:string[])=>Promise<void>,webm:string,dir:string):Promise<Box|null|undefined> {
+/**
+ * Seconds into a graphic where most of it is drawn: of the sampled frames
+ * with at least 90% of the most ink, the one nearest the middle (a panel that
+ * builds up shows full; a card drawn all through shows mid-run). undefined
+ * when nothing is drawn.
+ */
+export function inkShown(alpha:Uint8Array,w=BOX_GRID.w,h=BOX_GRID.h,rate=RATE):number|undefined {
+  const n=Math.floor(alpha.length/(w*h));
+  const ink=Array.from({length:n},(_,f)=>{let c=0;for(let i=0;i<w*h;i++)if(alpha[f*w*h+i]!>INK)c++;return c;});
+  const most=Math.max(0,...ink);
+  if(!most)return undefined;
+  const mid=(n-1)/2;
+  const best=ink.map((c,f)=>({c,f})).filter(x=>x.c>=most*0.9).sort((a,b)=>Math.abs(a.f-mid)-Math.abs(b.f-mid)||a.f-b.f)[0]!;
+  return best.f/rate;
+}
+
+/** Measure a rendered graphic: its box (see inkBox) and where most of it shows (inkShown); undefined when it cannot be measured. */
+export async function graphicInk(ff:(args:string[])=>Promise<void>,webm:string,dir:string):Promise<{box:Box|null;shown?:number}|undefined> {
   try {
     await mkdir(dir,{recursive:true});
     const out=join(dir,'alpha.gray');
     await ff(alphaArgs(webm,out));
-    return inkBox(new Uint8Array(await readFile(out)));
+    const alpha=new Uint8Array(await readFile(out)),shown=inkShown(alpha);
+    return {box:inkBox(alpha),...(shown!==undefined?{shown}:{})};
   } catch {return undefined;}
+}
+
+/** Measure a rendered graphic's box (see inkBox); undefined when it cannot be measured. */
+export async function graphicBox(ff:(args:string[])=>Promise<void>,webm:string,dir:string):Promise<Box|null|undefined> {
+  return (await graphicInk(ff,webm,dir))?.box;
 }

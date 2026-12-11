@@ -20,5 +20,6 @@ Neither declares a Reserved Font Name.
 | Anton | 400 | OFL-1.1 | The Anton Project Authors |
 | Bangers | 400 | OFL-1.1 | The Bangers Project Authors |
 | Abril Fatface | 400 | OFL-1.1 | TypeTogether |
+| Kalam | 400, 700 | OFL-1.1 (`OFL-Kalam.txt`) | Indian Type Foundry |
 | Permanent Marker | 400 | Apache-2.0 (`LICENSE-PermanentMarker.txt`) | Font Diner |
 | Pixelify Sans | 400 | OFL-1.1 | The Pixelify Sans Project Authors |

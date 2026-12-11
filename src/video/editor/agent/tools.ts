@@ -4,7 +4,7 @@
 import {withMotionKit} from './motion';
 import {resolvePlace,templateHtml,templateSchema,type Template} from './templates';
 import {sceneTools,type SceneJob} from './scene-tools';
-import {BOARD_MAX_SECONDS,SCENE_MAX_SECONDS,beatTimes,beatWords,boardTokens,cueBoard,driftText,driftedBoards,type BoardRecord,type CuedRecord} from './board';
+import {BOARD_MAX_SECONDS,SCENE_MAX_SECONDS,beatTimes,beatWords,boardTokens,cueBoard,cuedShown,driftText,driftedBoards,type BoardRecord,type CuedRecord} from './board';
 import type {BoardElement} from './sandbox/remotion/scenes/schemas';
 import type {DrawingOverrides} from './sandbox/remotion/scenes/drawing';
 import {writeFile} from 'node:fs/promises';
@@ -28,8 +28,8 @@ import {afterClose,buildCut,checkCut,clipOf,editPace,paceOf,cutSound,faceAt,pack
 import type {FrameHost} from './frames';
 import {defineTool,type ToolDef,type ToolResult} from './port';
 import {ff} from './look';
-import {graphicBox} from './graphic-box';
-import {drawPreview,previewShots,previewTimes,PREVIEW_MAX,sheetCols,type Cutout} from './preview';
+import {graphicInk} from './graphic-box';
+import {drawPreview,previewShots,previewTimes,withGraphicTimes,PREVIEW_MAX,sheetCols,type Cutout} from './preview';
 import {objectTools,objectPromptSchema,type ObjectPicker} from './object-tools';
 import {MASK_OBJECTS_FIELD} from './object-mask-skill';
 import {changedMoments,changedSpans,mergeSpans,withoutSpan,CHANGED_MAX} from './changes';
@@ -74,6 +74,10 @@ export interface Workspace {
   captionLookKept?:boolean;
   /** Graphic id → rendered alpha WebM, and where it sits on screen. */
   graphics:Record<string,{webm:string;seconds:number;place:GraphicItem['placement'];board?:BoardRecord;cued?:CuedRecord;
+    /** Renders after the first under this id (the doc's assetRevision), so a revised graphic counts as a change. */
+    revision?:number;
+    /** Seconds into the graphic where most of it shows (most ink), for watch_cut's frame; absent = not measured. */
+    shown?:number;
     /** Where it draws, measured from its alpha (graphic-box): null = nothing apart from a full card; absent = not measured yet. */
     box?:Box|null}>;
   /** Renders again the boards, templates and cued scenes a recut moved (set by editorTools); render calls it first. */
@@ -83,7 +87,8 @@ export interface Workspace {
   /** Scenes the agent wrote (write_scene): name → TSX source, gated and type-checked. */
   scenes?:Record<string,string>;
   doc?:EditDoc;
-  finished?:{summary:string;problems:string[];noteReplies?:NoteReply[]};
+  /** finish's summary; `edits`: the save it was called at. */
+  finished?:{summary:string;problems:string[];noteReplies?:NoteReply[];edits?:number};
   /** finish already asked once for the missing note replies. */
   notesAsked?:boolean;
   graphicsEnabled:boolean;
@@ -239,6 +244,17 @@ async function findEyes(ws:Workspace,doc:EditDoc):Promise<boolean> {
 export function markWatched(ws:Workspace):void {ws.watchedAt=ws.edits;ws.unseen=[];}
 /** True when every change since the last full watch has been watched: all of it, or the stretches that changed. */
 export const isWatched=(ws:Workspace)=>ws.watchedAt===ws.edits||(ws.watchedAt!==undefined&&!!ws.unseen&&!ws.unseen.length);
+/**
+ * A change after finish (a graphic revised, a word fixed): watching what
+ * changed is enough, finish stands. '' when nothing changed since finish.
+ */
+export function afterFinishText(ws:Workspace):string {
+  const f=ws.finished;
+  if(!f||f.edits===undefined||ws.edits===f.edits)return '';
+  return isWatched(ws)?'Changed since finish and watched: finish stands, no need to call it again.'
+    :`Changed since finish, not watched yet${ws.unseen?.length?`: ${unwatchedText(ws)}`:''}. Watch it (watch_cut changed: true, or over those stretches) and render again if it needs a fix; finish stands, no need to call it again.`;
+}
+
 /** The unwatched stretches, for the agent. */
 const unwatchedText=(ws:Workspace)=>(ws.unseen??[]).map(([a,b])=>`${a.toFixed(1)}-${b.toFixed(1)}s`).join(', ');
 
@@ -247,11 +263,12 @@ const unmeasurable=new Set<string>();
 
 export async function save(ws:Workspace):Promise<void> {
   // Graphics rendered before boxes were measured (a resumed edit): measure once, so captions dodge them.
-  for(const g of Object.values(ws.graphics))if(!('box' in g)&&!unmeasurable.has(g.webm)&&existsSync(g.webm)) {
-    const box=await graphicBox(ff,g.webm,join(dirname(g.webm),'box'));
-    if(box!==undefined)g.box=box;else unmeasurable.add(g.webm);
+  // Older ones also lack the second they show most, which watch_cut looks at.
+  for(const g of Object.values(ws.graphics))if((!('box' in g)||(!('shown' in g)&&!g.board))&&!unmeasurable.has(g.webm)&&existsSync(g.webm)) {
+    const m=await graphicInk(ff,g.webm,join(dirname(g.webm),'box'));
+    if(m){g.box=m.box;g.shown=(g.board??g.cued)?cuedShown((g.board??g.cued)!.times,g.seconds):m.shown??g.seconds/2;}else unmeasurable.add(g.webm);
   }
-  const build=()=>buildCut(ws.job,ws.segments,{graphicBox:id=>ws.graphics[id]?.box,graphics:ws.placements.filter(p=>ws.graphics[p.shows??p.id]).map(p=>({...p,placement:ws.graphics[p.shows??p.id]!.place,
+  const build=()=>buildCut(ws.job,ws.segments,{graphicBox:id=>ws.graphics[id]?.box,graphics:ws.placements.filter(p=>ws.graphics[p.shows??p.id]).map(p=>({...p,placement:ws.graphics[p.shows??p.id]!.place,...(ws.graphics[p.shows??p.id]!.revision?{revision:ws.graphics[p.shows??p.id]!.revision}:{}),
     ...(p.variants?{variants:p.variants.filter(v=>ws.graphics[v.id]).map(v=>({id:v.id,placement:ws.graphics[v.id]!.place}))}:{})})),captions:ws.captions,...(ws.captionsAll?{captionsAll:true}:{}),zooms:ws.zooms,broll:ws.broll,text:ws.text,chapters:ws.chapters,...(ws.music?{music:ws.music}:{}),...(ws.wordFixes?.length?{wordFixes:ws.wordFixes}:{}),
     ...(ws.sfx?{sfx:ws.sfx}:{}),...(ws.grades?{grades:ws.grades}:{}),...(ws.clipSettings?{clipSettings:ws.clipSettings}:{}),...(ws.syncGroups?{multicam:{...ws.syncGroups,...ws.angles}}:{}),...(ws.logo?{logo:{ref:ws.logo.ref,items:ws.logo.items}}:{}),
     ...(ws.frame?{frame:{aspect:ws.frame.aspect}}:{}),...(ws.reframes?{reframes:ws.reframes}:{}),...(ws.stacks?{stacks:ws.stacks}:{}),...(ws.motionTracks?{motionTracks:ws.motionTracks}:{}),
@@ -362,7 +379,7 @@ function unseenText(doc:EditDoc,before:EditDoc|undefined):EditDoc {
 
 /** watch_cut changed:true: frames only where the edit differs from the last watch, text drawn, legibility measured. */
 async function watchChanged(ws:Workspace,doc:EditDoc):Promise<ToolResult> {
-  const seen=ws.seenDoc,moments=changedMoments(seen,doc);
+  const seen=ws.seenDoc,moments=changedMoments(seen,doc,CHANGED_MAX,id=>ws.graphics[id]?.shown);
   if(!moments.length)return {text:seen?'Nothing on screen changed since you last watched.':'Nothing to show yet.'};
   const hashOf=(id:string)=>{const c=ws.job.clips.find(x=>x.ref.id===id);return c&&c.ref.kind!=='audio'?c.ref.hash:undefined;};
   const shots=previewShots(doc,moments.map(m=>m.t),hashOf,id=>ws.graphics[id]?.webm,id=>logoFile(ws,id),false,id=>ws.graphics[id]?.box);
@@ -481,8 +498,10 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
     const r=await ws.frames.graphic({id,html:withMotionKit(html),kitCss:kitCss(width,face)+(brand?.css?`\n/* brand */\n${brand.css}`:''),
       width,height:ref.height??1080,seconds,stills,backdrop:{clip:c.ref.hash,t:t+0.3},...(brand?.files.length?{files:brand.files}:{}),...(scene?{scene}:{})});
     if(r.ok&&r.webm) {
-      const box=await graphicBox(ff,r.webm,join(dirname(r.webm),'box'));
-      ws.graphics[id]={webm:r.webm,seconds,place,...(board?{board}:{}),...(cued?{cued}:{}),...(box!==undefined?{box}:{})};
+      const m=await graphicInk(ff,r.webm,join(dirname(r.webm),'box'));
+      // Same id again: a revision, so watch and finish see the change even where its times stayed.
+      const was=ws.graphics[id],revision=was?(was.revision??0)+1:0;
+      ws.graphics[id]={webm:r.webm,seconds,place,...(board?{board}:{}),...(cued?{cued}:{}),...(m?{box:m.box}:{}),shown:(board??cued)?cuedShown((board??cued)!.times,seconds):m?.shown??seconds/2,...(revision?{revision}:{})};
       await save(ws);
     }
     else delete ws.graphics[id];
@@ -511,7 +530,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
     // A board: each element on its own word, through the cut; the look from the edit's style and the board's own style prop.
     const cued=cueBoard(ws.job,ws.doc,anchor,(scene.props.elements??[]) as BoardElement[],seconds);
     if(!cued.elements.length)throw new Error(`every element's word is cut (${cued.dropped.join(', ')}); cue them on words the cut keeps`);
-    const {tokens,brandFonts}=boardTokens(ws.job.styleUse,scene.props.style as DrawingOverrides|undefined);
+    const {tokens,brandFonts}=boardTokens(ws.job.styleUse,scene.props.style as DrawingOverrides|undefined,ws.job.drawing);
     const props={...scene.props,elements:cued.elements,tokens,...(brandFonts.length?{brandFonts}:{})};
     const board:BoardRecord={props:scene.props,anchor,seconds,stills,times:cued.times};
     const r=await renderInto(id,SCENE_HTML,seconds,c,w.start,faceAt(c,w.start),stills,'full',{name:'Board',props},board);
@@ -756,7 +775,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         return {text:`rows = joins ${from+1}…${from+Math.min(8,items.length-1)} (left: end of outgoing segment, right: start of next)`,images:jpg(img)};
       }}),
 
-    defineTool({name:'watch_cut',description:`Watch the edit as a viewer will see it: up to ${PREVIEW_MAX} frames of the OUTPUT timeline across [start,end] (default the whole video), layers stacked as the render stacks them: speaker with its zoom, shown footage with crop and speed, the corner speaker, graphics (each graphic's box outlined in yellow, so text running into it shows). Each frame comes with what is on screen and the words heard there. Captions and template text are drawn as the render draws them. Use before finish, and on any stretch you changed a lot: look for a shot that hides what the line is about, a graphic over the face, a crop that misses the subject, the same picture held too long, a gap. changed:true instead shows only what changed since you last watched (up to ${CHANGED_MAX} frames: new or changed framing and zooms first, then each text card and graphic just after it enters, then the captions mid-line), and measures each text and caption: text under 3:1 contrast with what is behind it, or inside the safe margin at the frame edge, comes back as a warning.`,
+    defineTool({name:'watch_cut',description:`Watch the edit as a viewer will see it: up to ${PREVIEW_MAX} frames of the OUTPUT timeline across [start,end] (default the whole video), layers stacked as the render stacks them: speaker with its zoom, shown footage with crop and speed, the corner speaker, graphics drawn as rendered (each graphic's box outlined in yellow, so text running into it shows; every graphic in the stretch gets a frame once it is fully drawn). Each frame comes with what is on screen and the words heard there. Captions and template text are drawn as the render draws them. Use before finish, and on any stretch you changed a lot: look for a shot that hides what the line is about, a graphic over the face, a crop that misses the subject, the same picture held too long, a gap. changed:true instead shows only what changed since you last watched (up to ${CHANGED_MAX} frames: new or changed framing and zooms first, then each text card and graphic just after it enters, then the captions mid-line), and measures each text and caption: text under 3:1 contrast with what is behind it, or inside the safe margin at the frame edge, comes back as a warning.`,
       input:{start:z.number().min(0).optional().describe('output seconds'),end:z.number().positive().optional(),frames:z.number().int().min(2).max(PREVIEW_MAX).default(PREVIEW_MAX),
         changed:z.boolean().optional().describe('only the moments that changed since the last watch, text drawn and checked')},
       run:async({start=0,end,frames=PREVIEW_MAX,changed})=>{
@@ -766,7 +785,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
         const to=Math.min(end??total,total);
         if(to<=start)throw new Error(`the cut runs 0-${total.toFixed(1)}s`);
         const hashOf=(id:string)=>{const c=ws.job.clips.find(x=>x.ref.id===id);return c&&c.ref.kind!=='audio'?c.ref.hash:undefined;};
-        const times=previewTimes(start,to,frames),dir=join(ws.dir,'preview',String(ws.edits??0));
+        const times=withGraphicTimes(doc,previewTimes(start,to,frames),start,to,id=>ws.graphics[id]?.shown),dir=join(ws.dir,'preview',String(ws.edits??0));
         const shots=previewShots(doc,times,hashOf,id=>ws.graphics[id]?.webm,id=>logoFile(ws,id),true,id=>ws.graphics[id]?.box);
         const bare=await drawPreview({shots,canvas:doc.canvas,frames:ws.frames,dir,ff,...(ws.cutout?{cutout:ws.cutout}:{})});
         // Captions and text drawn with libass; an ffmpeg without it still shows the frames, text listed as not drawn.
@@ -985,6 +1004,7 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
       const c=checkCut(ws.job,ws.doc,ws.segments,ws.doc.tracks.graphics.length);
       ws.finished={summary,problems:c.problems,...(answered.replies.length?{noteReplies:answered.replies}:{})};
       await save(ws);
+      ws.finished.edits=ws.edits??0;
       return {text:`Finished. ${c.problems.length} open problem(s).${levelled?` Speech level matched on ${levelled} segment(s).`:''}\n${loudnessLines(ws,ws.doc!).join('\n')}\nDone with this version. If the brief asks for more outputs (a short, another shape), start the next one now (new_version where the server has it); else the edit is done.`};
     }}));
   return tools.map(t=>withKeepNotes(ws,t));

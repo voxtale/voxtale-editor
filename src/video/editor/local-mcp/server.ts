@@ -30,7 +30,7 @@ import {serveStdio,type McpServer,type McpTool,type Notify} from '../agent/mcp-p
 import {taskPrompt} from '../agent/plan';
 import {z,type ToolResult} from '../agent/port';
 import {jobTools,newWorkspace} from '../agent/session';
-import type {Workspace} from '../agent/tools';
+import {afterFinishText,type Workspace} from '../agent/tools';
 import {serveHttp} from './http';
 import {EDITDOC_GUIDE,editingGuide,guideCore,guideSectionText,SERVER_INSTRUCTIONS} from './guide';
 import {OPEN_TRANSCRIBE_NOTE} from '../agent/transcribe-skill-text';
@@ -224,7 +224,8 @@ export function localEditorServer(o:LocalEditorOptions,notify:()=>Notify):LocalE
         }});
         const x=r.actual,canvas=ws.doc!.canvas;
         const shaped=(width||height)&&(x.width!==canvas.width||x.height!==canvas.height)?` (cut composed at ${canvas.width}x${canvas.height}, ${fit==='cover'?'cropped to fill':'scaled whole with black bars'})`:'';
-        return {text:`${r.file} (${r.seconds.toFixed(0)}s to render${r.encoder?`, ${r.encoder}`:''}${r.copiedFrames?`, ${Math.round(100*r.copiedFrames/Math.max(1,r.frames))}% copied from the footage`:''})\nfile: ${x.width}x${x.height}, ${+x.fps.toFixed(3)} fps, ${x.duration.toFixed(2)}s${shaped}${r.skipped.length?`\nleft out: ${r.skipped.join(', ')}`:''}${r.unmasked.length?`\nover the speaker, not behind: ${r.unmasked.join('; ')}`:''}${r.loudness.length?`\nloudness:\n- ${r.loudness.join('\n- ')}`:''}${r.graded.length?`\ngraded: ${r.graded.join(', ')}`:''}${boards.length?`\nboards: ${boards.join('; ')}`:''}`};
+        const since=afterFinishText(ws);
+        return {text:`${since?`${since}\n`:''}${r.file} (${r.seconds.toFixed(0)}s to render${r.encoder?`, ${r.encoder}`:''}${r.copiedFrames?`, ${Math.round(100*r.copiedFrames/Math.max(1,r.frames))}% copied from the footage`:''})\nfile: ${x.width}x${x.height}, ${+x.fps.toFixed(3)} fps, ${x.duration.toFixed(2)}s${shaped}${r.skipped.length?`\nleft out: ${r.skipped.join(', ')}`:''}${r.unmasked.length?`\nover the speaker, not behind: ${r.unmasked.join('; ')}`:''}${r.loudness.length?`\nloudness:\n- ${r.loudness.join('\n- ')}`:''}${r.graded.length?`\ngraded: ${r.graded.join(', ')}`:''}${boards.length?`\nboards: ${boards.join('; ')}`:''}`};
       }},
 
     {name:'download',description:DOWNLOAD_DESCRIPTION,

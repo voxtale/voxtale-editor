@@ -35,11 +35,21 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
+describe('skill v43',()=>{
+  test('is the active editor skill: v42 plus the sketch look, brace sides, a project drawing look, no second finish after a fix',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(43);
+    const v42=promptTextVersion(AGENT_SKILL_PROMPT_ID,42),v43=promptText(AGENT_SKILL_PROMPT_ID);
+    expect(v43).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,43));
+    for(const s of ['sketch, hand-drawn','`side`: down, the default','scope "project"','Kalam (calm handwriting','finish stands, do not call it again']) {
+      expect(v42).not.toContain(s);
+      expect(v43).toContain(s);
+    }
+  });
+});
+
 describe('skill v42',()=>{
-  test('is the active editor skill: v41 plus 1-2 key graphics for a talking head, beats on word ids',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(42);
-    const v41=promptTextVersion(AGENT_SKILL_PROMPT_ID,41),v42=promptText(AGENT_SKILL_PROMPT_ID);
-    expect(v42).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,42));
+  test('v41 plus 1-2 key graphics for a talking head, beats on word ids',()=>{
+    const v41=promptTextVersion(AGENT_SKILL_PROMPT_ID,41),v42=promptTextVersion(AGENT_SKILL_PROMPT_ID,42);
     for(const s of ['head gets 1-2 unless the brief says none','a comparison, a list, a\n  key number, a named tool','keeps them on their words after a\n  recut']) {
       expect(v41).not.toContain(s);
       expect(v42).toContain(s);

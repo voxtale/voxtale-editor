@@ -9,7 +9,7 @@ import {assFont,assScript} from '../src/video/render-edit';
 import {BUNDLED_FONTS} from '../src/video/fonts';
 import {fontFace} from '../src/video/editor/agent/sandbox/remotion/scenes/root';
 import {CAPTION_HOLD,MOUTH_LINE,chooseCaptionY,graphicArea} from '../src/video/editor/agent/caption-place';
-import {inkBox} from '../src/video/editor/agent/graphic-box';
+import {inkBox,inkShown} from '../src/video/editor/agent/graphic-box';
 import {buildCut,styleOf,type Job,type JobClip} from '../src/video/editor/agent/cut';
 import type {FrameHost} from '../src/video/editor/agent/frames';
 import {jobTools,newWorkspace} from '../src/video/editor/agent/session';
@@ -342,6 +342,13 @@ describe('captions dodge every graphic by its measured box',()=>{
   const grid=(on:[number,number][],frames=4)=>{const a=new Uint8Array(4*32);for(let f=0;f<frames;f++)for(const [x,y] of on)a[f*32+y*8+x]=255;return a;};
   test('inkBox: the drawn panel, as frame shares',()=>{
     expect(inkBox(grid([[5,1],[7,3]]),8,4)).toEqual({x:5/8,y:1/4,w:3/8,h:3/4});
+  });
+  test('inkShown: the frame nearest the middle with nearly all the ink, in seconds at 2 fps',()=>{
+    // A panel that builds up over 6 frames, then holds: full from frame 3.
+    const a=new Uint8Array(8*32);
+    for(let f=0;f<8;f++)for(let i=0;i<Math.min(f+1,4)*4;i++)a[f*32+i]=255;
+    expect(inkShown(a,8,4)).toBe(1.5);
+    expect(inkShown(new Uint8Array(4*32),8,4)).toBeUndefined();
   });
   test('inkBox: nothing drawn, or a full card, gives no box',()=>{
     expect(inkBox(new Uint8Array(4*32),8,4)).toBeNull();
