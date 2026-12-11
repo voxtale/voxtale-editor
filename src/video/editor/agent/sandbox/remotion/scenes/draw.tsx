@@ -8,9 +8,11 @@ import {createContext, useContext, useId, useMemo, type ReactNode} from 'react';
 import {interpolate, random, spring, useCurrentFrame, useVideoConfig} from 'remotion';
 import {curves, clamp, fontFamily, textWidth} from './kit';
 import {bounds, hatchPath, roughPaths} from './rough';
+import {ICONS, mapPath, motionAt, stickFigure, type IconName, type Motion, type MotionFrame, type Pose} from './picture';
 import {PRESETS, readableOn, resolveDrawing, toneColor, type Drawing, type DrawingOverrides, type DrawPreset, type Tone} from './drawing';
 
 export {PRESETS, PRESET_NAMES, resolveDrawing, type Drawing, type DrawingOverrides, type DrawPreset, type Tone} from './drawing';
+export {ICONS, ICON_NAMES, MOTIONS, POSE_NAMES, mapPath, motionAt, pointsPath, type IconName, type Motion, type Pose} from './picture';
 
 type Ctx = {d: Drawing; ids: {glow: string; soft: string; grain: string}};
 const DrawCtx = createContext<Ctx>({d: PRESETS.blueprint, ids: {glow: '', soft: '', grain: ''}});
@@ -419,6 +421,100 @@ export function Dimension({x, y, length, label, at}: {x: number; y: number; leng
     <g opacity={0.8}>
       <Line d={`M${x} ${y - 12}v24M${x + length} ${y - 12}v24M${x} ${y}H${x + length}`} at={at} color={d.palette.muted} width={1.5} />
       {label && <Label x={x + length / 2} y={y + 36} text={label} at={at + 0.2} size={18} tone="muted" font="code" />}
+    </g>
+  );
+}
+
+/** A motion and the second it starts (seconds from the board start). */
+export type Timed = Motion & {at: number};
+const STILL: MotionFrame = {x: 0, y: 0, rotate: 0, scale: 1, opacity: 1, swing: 0, bubbles: []};
+
+/** Where a motion is on this frame (still when there is none). */
+export function useMotion(m: Timed | undefined, seed = 0): MotionFrame {
+  const frame = useCurrentFrame();
+  const {fps, height} = useVideoConfig();
+  return m ? motionAt(m, frame / fps - m.at, height, seed) : STILL;
+}
+
+/**
+ * Light motion for what is inside: a slide, a turn or sway about (cx, cy), a bob, a pulse,
+ * a wiggle, a blink, or bubbles rising out of `box`. Paths never change, only the transform,
+ * so a hand-drawn line keeps its wobble. A gesture is the figure's own (Figure).
+ */
+export function Moving({motion, cx, cy, box, seed = 0, children}: {motion?: Timed; cx: number; cy: number; box?: {x: number; y: number; w: number; h: number}; seed?: number; children?: ReactNode}) {
+  const {d} = useContext(DrawCtx);
+  const m = useMotion(motion && motion.type !== 'gesture' ? motion : undefined, seed);
+  if (!motion || motion.type === 'gesture') return <>{children}</>;
+  const t = `translate(${m.x} ${m.y}) rotate(${m.rotate} ${cx} ${cy}) translate(${cx} ${cy}) scale(${m.scale}) translate(${-cx} ${-cy})`;
+  const b = box ?? {x: cx - 40, y: cy - 40, w: 80, h: 80};
+  return (
+    <g transform={t} opacity={m.opacity}>
+      {children}
+      {m.bubbles.map((q, i) => (
+        <circle key={i} cx={cx + q.side * b.w * 0.12} cy={b.y + b.h * 0.62 - q.u * b.h * 0.85} r={Math.max(3, b.w * 0.035 * (0.7 + 0.6 * q.u))}
+          fill="none" stroke={d.palette.accent} strokeWidth={Math.max(1.5, d.stroke.width * 0.7)} opacity={Math.sin(Math.PI * q.u)} />
+      ))}
+    </g>
+  );
+}
+
+/** Fill a closed `shape` in the look: hachure or scribble lines, a solid, paper or tint face; a look with no fill gets a tint. `index` picks the fill in turn. */
+function ShapeFill({shape, at, tone = 'ink', index = 0}: {shape: string; at: number; tone?: Tone; index?: number}) {
+  const {d} = useContext(DrawCtx);
+  const p = useDrawOn(at);
+  const col = toneColor(d, tone), solid = d.palette.fills[index % d.palette.fills.length]!;
+  const fillIn = traced(d) ? interpolate(p, [0.6, 1], [0, 1], clamp) : 1;
+  if (d.fill === 'hachure' || d.fill === 'scribble') return <Hatch shape={shape} color={tone === 'ink' ? solid : col} p={traced(d) ? interpolate(p, [0.5, 1], [0, 1], clamp) : 1} kind={d.fill} />;
+  const fill = d.fill === 'solid' ? (tone === 'ink' ? solid : col) : d.fill === 'paper' ? cardFace(d) : col;
+  return <path d={shape} fill={fill} fillOpacity={(d.fill === 'solid' || d.fill === 'paper' ? 1 : 0.14) * fillIn} />;
+}
+
+/**
+ * A freeform shape: any SVG path in px, drawn on in the look (by hand in sketch or with rough strokes).
+ * `fill` shades a closed one. The basic unit of a composed picture.
+ */
+export function Shape({d: path, at, tone = 'ink', fill, index = 0, width, dashed}: {d: string; at: number; tone?: Tone; fill?: boolean; index?: number; width?: number; dashed?: boolean}) {
+  const {d} = useContext(DrawCtx);
+  const b = useMemo(() => bounds(path), [path]);
+  const e = useEnter(at, b.x + b.w / 2, b.y + b.h / 2, Math.round(b.x + b.y));
+  return (
+    <g opacity={e.opacity} transform={e.transform}>
+      {fill && <ShapeFill shape={path} at={at} tone={tone} index={index} />}
+      {(d.stroke.style !== 'cut' || !fill) && <Line d={path} at={at} color={toneColor(d, tone)} {...(width ? {width} : {})} {...(dashed ? {dashed} : {})} />}
+    </g>
+  );
+}
+
+/** One of the few ready-made icons (ICONS), in a box w × h px at x, y; a label under it. */
+export function Icon({name, x, y, w, h = w, at, tone = 'ink', label, labelAt, fill, index = 0}: {
+  name: IconName; x: number; y: number; w: number; h?: number; at: number; tone?: Tone; label?: string; labelAt?: number; fill?: boolean; index?: number;
+}) {
+  const path = useMemo(() => mapPath(ICONS[name], x, y, w, h), [name, x, y, w, h]);
+  return (
+    <g>
+      <Shape d={path} at={at} tone={tone} {...(fill ? {fill} : {})} index={index} />
+      {label && <Label x={x + w / 2} y={y + h + 34} text={label} at={labelAt ?? at + 0.3} size={28} maxWidth={Math.max(w * 1.8, 160)} />}
+    </g>
+  );
+}
+
+/** A stick figure `size` px tall centred on x, y in a pose; a gesture motion swings its arms. */
+export function Figure({x, y, size, pose, at, tone = 'ink', label, labelAt, flip, motion}: {
+  x: number; y: number; size: number; pose: Exclude<Pose, 'bust'>; at: number; tone?: Tone; label?: string; labelAt?: number; flip?: boolean; motion?: Timed;
+}) {
+  const {d} = useContext(DrawCtx);
+  const f = useMemo(() => stickFigure(x, y, size, pose, flip), [x, y, size, pose, flip]);
+  const m = useMotion(motion?.type === 'gesture' ? motion : undefined);
+  const col = toneColor(d, tone), w = Math.max(d.stroke.width, size / 45);
+  const [sx, sy] = f.shoulder;
+  return (
+    <g>
+      <Line d={f.head} at={at} color={col} width={w} />
+      <Line d={f.body} at={at + 0.15} color={col} width={w} />
+      <Line d={f.legs} at={at + 0.25} color={col} width={w} />
+      <g transform={`rotate(${m.swing * f.follow[0]} ${sx} ${sy})`}><Line d={f.left} at={at + 0.35} color={col} width={w} /></g>
+      <g transform={`rotate(${-m.swing * f.follow[1]} ${sx} ${sy})`}><Line d={f.right} at={at + 0.4} color={col} width={w} /></g>
+      {label && <Label x={x} y={y + size * 0.5 + 36} text={label} at={labelAt ?? at + 0.4} size={28} />}
     </g>
   );
 }

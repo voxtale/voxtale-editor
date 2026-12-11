@@ -4,7 +4,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {applyStagePatch,newEditDoc,packSequence,type ARollItem,type ClipRef,type EditDoc} from '@voxtale/editdoc';
 import {existsSync} from 'node:fs';
-import {beatTimes,beatWords,boardTokens,cueBoard,cuedShown,driftedBoards} from '../src/video/editor/agent/board';
+import {beatTimes,beatWords,boardCues,boardLint,boardTokens,cueBoard,cuedShown,driftedBoards} from '../src/video/editor/agent/board';
+import {mapPath,motionAt,pointsPath,stickFigure} from '../src/video/editor/agent/sandbox/remotion/scenes/picture';
 import {bounds,flatten,hatchPath,roughPaths} from '../src/video/editor/agent/sandbox/remotion/scenes/rough';
 import type {Workspace} from '../src/video/editor/agent/tools';
 import {styleTools} from '../src/video/editor/local-mcp/style-tools';
@@ -222,5 +223,85 @@ describe('drawing look per project',()=>{
     // No edit open: the project scope cannot be kept.
     const none=styleTools({root:async()=>root,current:()=>undefined});
     expect((await none.find(t=>t.name==='set_drawing')!.run({preset:'paper'} as never,{progress:()=>{}} as never)).isError).toBe(true);
+  });
+});
+
+describe('pictures on a board',()=>{
+  test('mapPath moves a 100 box path into place, relative and H/V made absolute, arcs scaled',()=>{
+    expect(mapPath('M0 0L100 100',10,20,200,50)).toBe('M10 20L210 70');
+    expect(mapPath('m10 10h20v20z',0,0,100,100)).toBe('M10 10L30 10L30 30Z');
+    expect(mapPath('M0 50A50 50 0 0 1 100 50',0,0,200,100)).toBe('M0 50A100 50 0 0 1 200 50');
+  });
+  test('pointsPath: straight, closed, or smooth through every point',()=>{
+    expect(pointsPath([[0,0],[10,0],[10,10]],{closed:true})).toBe('M0 0L10 0L10 10Z');
+    const c=pointsPath([[0,0],[50,40],[100,0]],{curve:true});
+    expect(c.startsWith('M0 0C')).toBe(true);
+    expect(c).toContain(' 50 40C');
+    expect(c.endsWith(' 100 0')).toBe(true);
+    expect(pointsPath([[1,1]])).toBe('');
+  });
+  test('motion is a function of time only, rests before it starts, and stops after its count',()=>{
+    const m={type:'spin' as const,every:4};
+    expect(motionAt(m,1.3,720,3)).toEqual(motionAt(m,1.3,720,3));
+    expect(motionAt(m,1,720,0).rotate).toBeCloseTo(90,0);
+    expect(motionAt({type:'bob'},-1,720,0)).toMatchObject({x:0,y:0,rotate:0,scale:1,opacity:1});
+    const slide={type:'slide' as const,dx:300,every:2,delay:1};
+    expect(motionAt(slide,0.5,720,0).opacity).toBe(0);
+    expect(motionAt(slide,2,720,0).x).toBeGreaterThan(100);
+    const counted={type:'pulse' as const,every:1,times:2};
+    expect(motionAt(counted,5.3,720,0).scale).toBe(1);
+    expect(motionAt({type:'bubble'},0.4,720,0).bubbles.length).toBeGreaterThan(0);
+  });
+  test('a figure turns its arms about the shoulder; its paths never change',()=>{
+    const a=stickFigure(100,100,200,'work'),b=stickFigure(100,100,200,'work');
+    expect(a).toEqual(b);
+    expect(a.follow[0]).not.toBe(a.follow[1]);
+    expect(stickFigure(100,100,200,'wave').right).not.toBe(a.right);
+  });
+});
+
+describe('picture cues',()=>{
+  const pic:BoardElement[]=[
+    {kind:'group',id:'g',x:0.1,y:0.1,w:0.4,h:0.4,word:3},
+    {kind:'path',in:'g',points:[[0,0],[1,1]]},
+    {kind:'circle',in:'g',x:0.5,y:0.5,w:0.2},
+    {kind:'path',in:'g',points:[[0,1],[1,0]],word:9},
+    {kind:'icon',icon:'bulb',x:0.6,y:0.2,w:0.1,text:'idea',word:5,labelWord:7,motion:{type:'pulse',word:8}},
+  ];
+  test('parts follow their group, labels and motion land on their own words',()=>{
+    const r=cueBoard(job,undefined,{clip:'cam',word:1},pic,12);
+    expect(r.elements.map(e=>e.at)).toEqual([2,2.15,2.3,8,4]);
+    expect(r.elements[4]!.labelAt).toBe(6);
+    expect(r.elements[4]!.motion?.at).toBe(7);
+    expect(boardCues(pic).length).toBe(7);
+  });
+  test('a cut group takes its parts with it; a cut label or motion word falls back',()=>{
+    const r=cueBoard(job,cut([[0.5,2.5],[3.8,12]]),{clip:'cam',word:1},pic,12);
+    expect(r.dropped).toEqual(['g','path 2','circle 3','path 4']);
+    expect(r.elements.map(e=>e.kind)).toEqual(['icon']);
+    const r2=cueBoard(job,cut([[0.5,6.5],[7.8,12]]),{clip:'cam',word:1},pic,12);
+    const icon=r2.elements.find(e=>e.kind==='icon')!;
+    expect(icon.labelAt).toBeUndefined();
+    expect(icon.motion?.at).toBeDefined();
+  });
+  test('a moved motion word makes the board drift',()=>{
+    const r=cueBoard(job,undefined,{clip:'cam',word:1},pic,12);
+    const g={b:{board:{props:{elements:pic},anchor:{clip:'cam',word:1},seconds:12,stills:[],times:r.times}}};
+    expect(driftedBoards(job,undefined,g)).toEqual([]);
+    expect(driftedBoards(job,cut([[0.5,7.5],[7.9,12]]),g).length).toBe(1);
+  });
+});
+
+describe('board lint',()=>{
+  test('boxes holding the spoken words warn; a picture with few words does not',()=>{
+    const spoken='a factory makes the same thing many units and a lab is never the same twice';
+    const boxes:BoardElement[]=[{kind:'box',text:'Factory',sub:'same thing, many units'},{kind:'box',text:'Lab',sub:'never the same twice'}];
+    const w=boardLint(boxes,spoken);
+    expect(w.length).toBe(2);
+    expect(w[0]).toContain('only text boxes');
+    expect(w[1]).toContain('repeats the captions');
+    const picture:BoardElement[]=[{kind:'path',points:[[0,0],[1,0]]},{kind:'icon',icon:'flask'},{kind:'text',text:'x1,000'}];
+    expect(boardLint(picture,spoken)).toEqual([]);
+    expect(boardLint([],spoken)).toEqual([]);
   });
 });

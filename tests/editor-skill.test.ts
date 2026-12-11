@@ -13,6 +13,7 @@ import {mcpHandler,type Rpc} from '../src/video/editor/agent/mcp-protocol';
 import {editingGuide,SERVER_INSTRUCTIONS} from '../src/video/editor/local-mcp/guide';
 import {localEditorServer} from '../src/video/editor/local-mcp/server';
 import {listPrompts,promptText,promptTextVersion} from '../src/services/prompts';
+import {BoardElementSchema} from '../src/video/editor/agent/sandbox/remotion/scenes/schemas';
 
 const req=(method:string,params:unknown={}):Rpc=>({jsonrpc:'2.0',id:1,method,params});
 const ref=(id:string,h:string,o:Record<string,unknown>)=>clipRefSchema.parse({id,hash:h.repeat(64),name:`${id}.mov`,kind:'video',roleSource:'index',duration:10,hasAudio:true,width:1920,height:1080,...o});
@@ -35,11 +36,28 @@ async function served(vision:null|undefined):Promise<string[]> {
 const NOT_TOOLS=new Set(['screen_synced']);
 const named=(text:string)=>[...new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g)??[])].filter(n=>!NOT_TOOLS.has(n));
 
+describe('skill v44',()=>{
+  test('is the active editor skill: v43 plus pictures drawn from primitives, motion, a planning step and worked examples',()=>{
+    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(44);
+    const v43=promptTextVersion(AGENT_SKILL_PROMPT_ID,43),v44=promptText(AGENT_SKILL_PROMPT_ID);
+    expect(v44).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,44));
+    for(const s of ['## Picture the idea','### Plan it first','### Draw from primitives','"in": "factory"','debt that snowballs','Kinds: path, circle, group, icon','Moving (wraps any part']) {
+      expect(v43).not.toContain(s);
+      expect(v44).toContain(s);
+    }
+    // The examples parse as Board elements.
+    for(const m of v44.matchAll(/### Example[^\n]*\n[^\n]*\n```json\n([\s\S]*?)```/g)) {
+      const els=JSON.parse(m[1]!);
+      expect(els.length).toBeGreaterThan(3);
+      for(const e of els)expect(BoardElementSchema.safeParse(e).success).toBe(true);
+    }
+    expect([...v44.matchAll(/### Example/g)].length).toBe(2);
+  });
+});
+
 describe('skill v43',()=>{
-  test('is the active editor skill: v42 plus the sketch look, brace sides, a project drawing look, no second finish after a fix',()=>{
-    expect(listPrompts().find(p=>p.id===AGENT_SKILL_PROMPT_ID)?.active).toBe(43);
-    const v42=promptTextVersion(AGENT_SKILL_PROMPT_ID,42),v43=promptText(AGENT_SKILL_PROMPT_ID);
-    expect(v43).toBe(promptTextVersion(AGENT_SKILL_PROMPT_ID,43));
+  test('v42 plus the sketch look, brace sides, a project drawing look, no second finish after a fix',()=>{
+    const v42=promptTextVersion(AGENT_SKILL_PROMPT_ID,42),v43=promptTextVersion(AGENT_SKILL_PROMPT_ID,43);
     for(const s of ['sketch, hand-drawn','`side`: down, the default','scope "project"','Kalam (calm handwriting','finish stands, do not call it again']) {
       expect(v42).not.toContain(s);
       expect(v43).toContain(s);

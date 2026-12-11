@@ -2,6 +2,7 @@
 // agent tools (Bun) and the Remotion sandbox share them.
 import {z} from 'zod/v4';
 import {DrawingOverridesSchema, DrawingSchema, TONES} from './drawing';
+import {ICON_NAMES, MOTIONS, POSE_NAMES} from './picture';
 
 /** Fonts the renderer ships (public/fonts). */
 export const FONTS = ['Inter', 'JetBrains Mono'] as const;
@@ -78,27 +79,56 @@ export const HookSchema = z.object({
 
 
 const frac = () => num(0, 1, 0.001);
-export const BOARD_KINDS = ['title', 'box', 'arrow', 'text', 'badge', 'pill', 'terminal', 'file', 'window', 'person', 'brace', 'tick', 'cross', 'dimension'] as const;
+export const BOARD_KINDS = ['title', 'box', 'arrow', 'text', 'badge', 'pill', 'terminal', 'file', 'window', 'person', 'brace', 'tick', 'cross', 'dimension', 'path', 'circle', 'icon', 'group'] as const;
+/** Kinds that draw a picture rather than words; a board with none of them is only text. */
+export const PICTURE_KINDS = ['path', 'circle', 'icon', 'person', 'group', 'window', 'terminal', 'file'] as const;
+export const BoardMotionSchema = z.object({
+  type: z.enum(MOTIONS).describe('slide (moves by dx, dy each cycle; loops fade at the ends: stagger `delay` for a stream, e.g. units on a belt), spin (turns), sway (rocks about `pivot`), bob (floats up and down), pulse (swells), wiggle (small fidget, tinkering), blink, bubble (bubbles rise out of it), gesture (a figure moves its arms)'),
+  word: z.number().int().optional().describe('word id it starts on (clip: `clip`); default just after the element has drawn'),
+  clip: z.string().optional(),
+  at: z.number().min(0).optional().describe('set by code from `word`'),
+  every: num(0.2, 20, 0.05).optional().describe('seconds per cycle'),
+  amount: z.number().min(-10).max(360).optional().describe('size: degrees (sway, wiggle, gesture), turns per cycle (spin, minus turns back), share of the frame height (bob), scale (pulse 0.06), bubbles (bubble), dim opacity (blink); the default is subtle'),
+  dx: z.number().min(-1).max(1).optional().describe('slide: distance per cycle, a fraction of its box (the group or the frame)'), dy: z.number().min(-1).max(1).optional(),
+  delay: num(0, 30, 0.05).optional().describe('seconds after its start before it moves'),
+  times: z.number().int().min(1).max(50).optional().describe('cycles, then it rests; default loops to the end'),
+  pivot: z.tuple([frac(), frac()]).optional().describe('turn point (spin, sway, wiggle, pulse), x,y fractions of its box; default the element centre'),
+});
+export type BoardMotion = z.infer<typeof BoardMotionSchema>;
 export const BoardElementSchema = z.object({
   kind: z.enum(BOARD_KINDS),
   id: z.string().max(40).optional().describe('name, for arrows to connect'),
   word: z.number().int().optional().describe('word id it lands on (anchor clip, or `clip`); code turns it into its second in the cut'),
   clip: z.string().optional(),
   at: z.number().min(0).optional().describe('seconds from the board start; set by code from `word`'),
-  x: frac().optional(), y: frac().optional(), w: frac().optional(), h: frac().optional(),
+  x: num(-0.5, 1.5, 0.001).optional().describe('fraction of its box (the frame, or its group); a part may reach past its group'), y: num(-0.5, 1.5, 0.001).optional(), w: frac().optional(), h: frac().optional(),
   text: z.string().max(200).optional(), sub: z.string().max(120).optional(),
   lines: z.array(z.string().max(120)).max(12).optional().describe('terminal lines, typed one after another'),
   from: z.string().optional().describe('arrow: element id or "x,y" (fractions)'), to: z.string().optional(),
   bend: num(-400, 400).optional(), dashed: z.boolean().optional(),
   side: z.enum(['down', 'up', 'left', 'right']).optional().describe('brace: the side it sits on, its point and label facing out: down (default; under a span starting at x,y, w wide), up (over it), left or right (beside a span h tall)'),
   tone: z.enum(TONES).optional(), size: num(12, 200).optional().describe('text px; pill at least 4.5% of the frame height'),
+  in: z.string().max(40).optional().describe('id of a group: x, y, w, h, points and d are then fractions of that group\'s box, and it moves and turns with it; with no word it draws just after the group, parts one by one'),
+  points: z.array(z.tuple([z.number().min(-0.5).max(1.5), z.number().min(-0.5).max(1.5)])).min(2).max(200).optional().describe('path: the pen\'s points, x,y fractions of its box (the group or the frame)'),
+  d: z.string().max(4000).optional().describe('path: an SVG path in a 100 x 100 box mapped onto x, y, w, h (default its whole box); for arcs and curves points cannot make'),
+  curve: z.boolean().optional().describe('path: a smooth line through the points'),
+  closed: z.boolean().optional().describe('path: join the last point to the first'),
+  fill: z.boolean().optional().describe('path, circle, icon: shade it in the look (hachure in sketch); a look with no fill gets a tint'),
+  weight: num(1, 40).optional().describe('stroke width px'),
+  icon: z.enum(ICON_NAMES).optional().describe('icon: one of a few ready-made pictures; compose the rest from paths'),
+  pose: z.enum(POSE_NAMES).optional().describe('person: bust (head and shoulders, the default) or a stick figure: stand, wave, point, work (arms out at a bench), cheer'),
+  flip: z.boolean().optional().describe('person: face left'),
+  rotate: num(-360, 360).optional().describe('group, path, icon: turn it by degrees about its centre'),
+  labelWord: z.number().int().optional().describe('arrow, box, icon, person: word id its label (text) writes on, after the shape; set the arrow\'s verb here'),
+  labelAt: z.number().min(0).optional().describe('set by code from `labelWord`'),
+  motion: BoardMotionSchema.optional().describe('light motion once drawn or on its own word; keep it subtle and on what the line is about'),
 });
 export type BoardElement = z.infer<typeof BoardElementSchema>;
 
 export const BoardSchema = z.object({
   style: DrawingOverridesSchema.describe('one-off look: {preset: blueprint|editorial|neon|paper|sketch, stroke:{style: clean|glow|ink|cut|rough}, fill: none|tint|solid|paper|hachure|scribble, palette, board:{mode: card|panel|transparent}, ...}; over the edit\'s style'),
   panel: z.enum(['left', 'right']).describe('board.mode panel: which side the board takes'),
-  elements: z.array(BoardElementSchema).min(1).max(40),
+  elements: z.array(BoardElementSchema).min(1).max(120),
   tokens: DrawingSchema.optional().describe('set by code: the resolved look'),
   brandFonts: z.array(z.object({family: z.string(), file: z.string()})).max(4).optional().describe('set by code'),
 });

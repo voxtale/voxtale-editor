@@ -162,7 +162,10 @@ export function roughPaths(d: string, {seed = 0, amp = 2.4, passes = 2}: {seed?:
     const rnd = seeded(hash(d) ^ Math.imul(seed + 1, 0x9e3779b1) ^ Math.imul(pass + 1, 0x85ebca6b));
     out.push(runs.map(r => {
       const len = r.pts.slice(1).reduce((s, q, n) => s + dist(r.pts[n]!, q), 0);
-      const step = Math.max(14, Math.min(60, len / 5));
+      // A small shape keeps its bumps: the step never passes a third of its narrow side.
+      const xs = r.pts.map(q => q[0]), ys = r.pts.map(q => q[1]);
+      const side = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) || Infinity;
+      const step = Math.max(8, Math.min(60, len / 5, Math.max(10, side / 3)));
       const pts = resample(r, step);
       // Short strokes wobble less, so a tick or an arrow head keeps its shape.
       const a = amp * Math.min(1, len / 90);

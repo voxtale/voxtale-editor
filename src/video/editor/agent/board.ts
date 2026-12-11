@@ -7,7 +7,7 @@
 import {outputTimes,snap,type EditDoc} from '@voxtale/editdoc';
 import type {Job} from './cut';
 import {resolveDrawing,type Drawing,type DrawingOverrides} from './sandbox/remotion/scenes/drawing';
-import type {BoardElement} from './sandbox/remotion/scenes/schemas';
+import {PICTURE_KINDS,type BoardElement} from './sandbox/remotion/scenes/schemas';
 import type {StyleUse} from '../styles/use';
 
 /** Board scenes run up to this long; other scenes 15 s. */
@@ -94,22 +94,79 @@ export function cueTimes(job:Job,doc:EditDoc|undefined,anchor:{clip:string;word:
   });
 }
 
-/** Elements with `at` set from their words; those whose word is cut are left out, those past the end are named. */
+/**
+ * Every cue of a board, in order: one per element, then one per label word and motion word
+ * (element order). The extras let a recut that moves a label or a motion word re-render the board.
+ */
+export function boardCues(elements:BoardElement[]):Cue[] {
+  const main=elements.map(e=>({...(e.word!==undefined?{word:e.word}:{}),...(e.clip?{clip:e.clip}:{}),...(e.at!==undefined?{at:e.at}:{})}));
+  const extra:Cue[]=[];
+  for(const e of elements) {
+    if(e.labelWord!==undefined)extra.push({word:e.labelWord,...(e.clip?{clip:e.clip}:{})});
+    if(e.motion?.word!==undefined)extra.push({word:e.motion.word,...(e.motion.clip??e.clip?{clip:e.motion.clip??e.clip}:{})});
+  }
+  return [...main,...extra];
+}
+
+/**
+ * Elements with `at` set from their words; those whose word is cut are left out, those past the end are named.
+ * A group's part with no word and no `at` draws just after its group, in order. Parts of a group left out go too.
+ * Label and motion words set `labelAt` and `motion.at`; one that is cut falls back (label with its shape, motion once drawn).
+ */
 export function cueBoard(job:Job,doc:EditDoc|undefined,anchor:{clip:string;word:number},elements:BoardElement[],seconds:number):Cued {
-  const times=cueTimes(job,doc,anchor,elements);
+  const times=cueTimes(job,doc,anchor,boardCues(elements));
+  const n=elements.length,own=times.slice(0,n);
+  let x=n;
   const name=(e:BoardElement,i:number)=>e.id??`${e.kind} ${i+1}${e.text?` "${e.text.slice(0,30)}"`:''}`;
-  const dropped:string[]=[],late:string[]=[],kept:BoardElement[]=[];
+  const byId=new Map(elements.map((e,i)=>[e.id,i] as const).filter(([id])=>id));
+  // Parts follow their group: drawn just after it, 0.15 s apart, unless they have their own cue.
+  const order=new Map<string,number>();
   elements.forEach((e,i)=>{
-    const t=times[i];
-    if(t===null||t===undefined){dropped.push(name(e,i));return;}
+    const g=e.in!==undefined?byId.get(e.in):undefined;
+    if(g===undefined||g===i||e.word!==undefined||e.at!==undefined)return;
+    const k=order.get(e.in!)??0;order.set(e.in!,k+1);
+    const gt=own[g];
+    own[i]=gt===null||gt===undefined?null:+(gt+0.15*(k+1)).toFixed(3);
+  });
+  const dropped:string[]=[],late:string[]=[],kept:BoardElement[]=[],gone=new Set<string>();
+  elements.forEach((e,i)=>{
+    let t=own[i];
+    const extra=(w:number|undefined)=>w===undefined?undefined:times[x++];
+    const label=extra(e.labelWord),motion=extra(e.motion?.word);
+    if(e.in&&gone.has(e.in))t=null;
+    if(t===null||t===undefined){dropped.push(name(e,i));if(e.id)gone.add(e.id);return;}
     if(t>seconds-0.4)late.push(`${name(e,i)} at ${t.toFixed(1)}s`);
-    kept.push({...e,at:t});
+    kept.push({...e,at:t,...(label!==undefined&&label!==null?{labelAt:Math.max(t,label)}:{}),
+      ...(e.motion?{motion:{...e.motion,...(motion!==undefined&&motion!==null?{at:Math.max(t,motion)}:{})}}:{})});
   });
   // Arrows to an element that was left out go too.
   const ids=new Set(kept.map(e=>e.id).filter(Boolean));
   const ok=(ref?:string)=>!ref||/^\s*[\d.]+\s*,\s*[\d.]+\s*$/.test(ref)||ids.has(ref);
   const elementsKept=kept.filter(e=>e.kind!=='arrow'||(ok(e.from)&&ok(e.to)));
   return {elements:elementsKept,times,dropped,late};
+}
+
+const STOP=new Set('a an the and or but of to in on at for with by from as is are was were be been it its this that these those you your we our they their i my me he she him her them so if then than not no do does did can will just into out up down over about very more most less all any some each every one what which who how why when where there here have has had get got'.split(' '));
+/** Content words of a text, lower case, plural s dropped. */
+export function contentWords(text:string):string[] {
+  return (text.toLowerCase().match(/[a-z0-9']+/g)??[]).map(w=>w.replace(/'s$/,'')).filter(w=>w.length>1&&!STOP.has(w)).map(w=>w.length>3&&w.endsWith('s')&&!w.endsWith('ss')?w.slice(0,-1):w);
+}
+
+/**
+ * Why a board may only repeat the captions (warnings, never errors): no picture in it at all (text, boxes
+ * and pills only), or its words mostly the ones spoken around it. `spoken`: the words said while it is up.
+ */
+export function boardLint(elements:BoardElement[],spoken:string):string[] {
+  const out:string[]=[];
+  const pictures=new Set(PICTURE_KINDS as readonly string[]);
+  if(elements.length&&!elements.some(e=>pictures.has(e.kind)))out.push('only text boxes and pills: draw the idea (paths, circles, groups, a figure, motion); see editing_guide "Picture the idea"');
+  const said=new Set(contentWords(spoken));
+  const words=[...new Set(elements.flatMap(e=>contentWords([e.text,e.sub,...(e.lines??[])].filter(Boolean).join(' '))))];
+  if(said.size&&words.length>=4) {
+    const echo=words.filter(w=>said.has(w)).length/words.length;
+    if(echo>=0.6)out.push(`${Math.round(echo*100)}% of its words are the ones spoken over it: it repeats the captions; picture the idea instead of writing it`);
+  }
+  return out;
 }
 
 /** Where an edit's drawing look comes from, lowest first: the folder pointer's, then the edit style's, then the edit's own (set_drawing scope project). */
@@ -133,7 +190,7 @@ export function driftedBoards(job:Job,doc:EditDoc|undefined,boards:Record<string
     const b=g.board??g.cued;
     if(!b)continue;
     let now:(number|null)[];
-    try {now=cueTimes(job,doc,b.anchor,g.board?(g.board.props.elements??[]) as BoardElement[]:g.cued!.cues);} catch {continue;}
+    try {now=cueTimes(job,doc,b.anchor,g.board?boardCues((g.board.props.elements??[]) as BoardElement[]):g.cued!.cues);} catch {continue;}
     let moved=0,cut=0;
     now.forEach((t,i)=>{const was=b.times[i];if(t===null&&was!==null)cut++;else if(t!==null&&(was===null||was===undefined||Math.abs(t-was)>1/30+1e-6))moved++;});
     if(moved||cut)out.push({id,moved,cut});

@@ -4,7 +4,7 @@
 import {withMotionKit} from './motion';
 import {resolvePlace,templateHtml,templateSchema,type Template} from './templates';
 import {sceneTools,type SceneJob} from './scene-tools';
-import {BOARD_MAX_SECONDS,SCENE_MAX_SECONDS,beatTimes,beatWords,boardTokens,cueBoard,cuedShown,driftText,driftedBoards,type BoardRecord,type CuedRecord} from './board';
+import {BOARD_MAX_SECONDS,SCENE_MAX_SECONDS,beatTimes,beatWords,boardLint,boardTokens,cueBoard,cuedShown,driftText,driftedBoards,type BoardRecord,type CuedRecord} from './board';
 import type {BoardElement} from './sandbox/remotion/scenes/schemas';
 import type {DrawingOverrides} from './sandbox/remotion/scenes/drawing';
 import {writeFile} from 'node:fs/promises';
@@ -378,6 +378,23 @@ function unseenText(doc:EditDoc,before:EditDoc|undefined):EditDoc {
 }
 
 /** watch_cut changed:true: frames only where the edit differs from the last watch, text drawn, legibility measured. */
+/**
+ * Boards in the cut that may only repeat the captions: no picture, or words mostly the ones spoken over them.
+ * Warnings only. `only`: graphic ids to check (default every board in the cut).
+ */
+function boardWarnings(ws:Workspace,doc:EditDoc,only?:Set<string>):string[] {
+  const out:string[]=[],seen=new Set<string>();
+  for(const it of doc.tracks.graphics) {
+    const g=ws.graphics[it.assetId],b=g?.board;
+    if(!b||seen.has(it.assetId)||(only&&!only.has(it.assetId)))continue;
+    seen.add(it.assetId);
+    const c=ws.job.clips.find(x=>x.ref.id===b.anchor.clip),a=c?.words.find(w=>w.id===b.anchor.word);
+    const spoken=c&&a?c.words.filter(w=>w.start>=a.start-1&&w.start<=a.start+b.seconds+1).map(w=>w.text).join(' '):'';
+    for(const w of boardLint((b.props.elements??[]) as BoardElement[],spoken))out.push(`board ${it.assetId}: ${w}`);
+  }
+  return out;
+}
+
 async function watchChanged(ws:Workspace,doc:EditDoc):Promise<ToolResult> {
   const seen=ws.seenDoc,moments=changedMoments(seen,doc,CHANGED_MAX,id=>ws.graphics[id]?.shown);
   if(!moments.length)return {text:seen?'Nothing on screen changed since you last watched.':'Nothing to show yet.'};
@@ -393,7 +410,8 @@ async function watchChanged(ws:Workspace,doc:EditDoc):Promise<ToolResult> {
   // A full watch earlier plus this one covers every change.
   if(seen&&ws.watchedAt!==undefined)markWatched(ws);
   ws.seenDoc=doc;
-  const warn=[...legibilityWarnings(rows),...faceWarnings(doc,rows,(clip,at)=>{const c=ws.job.clips.find(x=>x.ref.id===clip);return c&&faceAt(c,at);})];
+  const ats=moments.map(m=>m.t),boardsHere=new Set(doc.tracks.graphics.filter(i=>ats.some(t=>i.start<=t&&t<i.end)).map(i=>i.assetId));
+  const warn=[...legibilityWarnings(rows),...faceWarnings(doc,rows,(clip,at)=>{const c=ws.job.clips.find(x=>x.ref.id===clip);return c&&faceAt(c,at);}),...boardWarnings(ws,doc,boardsHere)];
   const measured=rows.map(r=>`${r.t.toFixed(1)}s ${r.label}: ${r.m.text} on ${r.m.behind} = ${r.m.ratio.toFixed(1)}:1`);
   return {text:[`${moments.length} changed moment(s)${seen?'':' (first watch: everything counts)'}, left to right then down, text drawn:`,
     ...moments.map((m,k)=>`${k+1}. ${m.t.toFixed(1)}s: ${m.why} | on screen: ${shots[k]!.notes.join(' + ')}`),
@@ -536,7 +554,8 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
     const r=await renderInto(id,SCENE_HTML,seconds,c,w.start,faceAt(c,w.start),stills,'full',{name:'Board',props},board);
     const notes=[`look: ${tokens.preset}, board ${tokens.board.mode}`,
       cued.dropped.length?`left out (word cut): ${cued.dropped.join(', ')}`:'',
-      cued.late.length?`land after the board ends (raise seconds): ${cued.late.join(', ')}`:''].filter(Boolean);
+      cued.late.length?`land after the board ends (raise seconds): ${cued.late.join(', ')}`:'',
+      ...boardLint(cued.elements,c.words.filter(x=>x.start>=w.start-1&&x.start<=w.start+seconds+1).map(x=>x.text).join(' ')).map(x=>`warning: ${x}`)].filter(Boolean);
     return {...r,text:`${r.text}\n${notes.join('\n')}`};
   }
   // A template: each beat lands on its word as the cut plays it (not the raw footage), and a recut renders it again.
@@ -803,7 +822,8 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
           const src=a.in+(t-a.start);
           return clipOf(ws.job,a.clipId).words.filter(w=>w.end>src-0.6&&w.start<src+1.2&&w.start>=a.in-0.05&&w.end<=a.out+0.05).map(w=>w.text).join(' ');
         };
-        return {text:`${shots.length} frames, left to right then down, of ${start.toFixed(1)}-${to.toFixed(1)}s of ${total.toFixed(1)}s:\n${shots.map((s,k)=>`${k+1}. ${s.t.toFixed(1)}s: ${s.notes.join(' + ')} | "${heard(s.t)}"`).join('\n')}`,images:jpg(img)};
+        const boardWarn=boardWarnings(ws,doc,new Set(doc.tracks.graphics.filter(i=>i.start<to&&i.end>start).map(i=>i.assetId)));
+        return {text:`${shots.length} frames, left to right then down, of ${start.toFixed(1)}-${to.toFixed(1)}s of ${total.toFixed(1)}s:\n${shots.map((s,k)=>`${k+1}. ${s.t.toFixed(1)}s: ${s.notes.join(' + ')} | "${heard(s.t)}"`).join('\n')}${boardWarn.length?`\nWARNINGS:\n${boardWarn.map(x=>`- ${x}`).join('\n')}`:''}`,images:jpg(img)};
       }}),
   ];
   if(ws.graphicsEnabled)tools.push(
@@ -1005,7 +1025,8 @@ export function editorTools(ws:Workspace):ToolDef<any>[] {
       ws.finished={summary,problems:c.problems,...(answered.replies.length?{noteReplies:answered.replies}:{})};
       await save(ws);
       ws.finished.edits=ws.edits??0;
-      return {text:`Finished. ${c.problems.length} open problem(s).${levelled?` Speech level matched on ${levelled} segment(s).`:''}\n${loudnessLines(ws,ws.doc!).join('\n')}\nDone with this version. If the brief asks for more outputs (a short, another shape), start the next one now (new_version where the server has it); else the edit is done.`};
+      const boardWarn=boardWarnings(ws,ws.doc!);
+      return {text:`Finished. ${c.problems.length} open problem(s).${levelled?` Speech level matched on ${levelled} segment(s).`:''}${boardWarn.length?`\nBoard warnings (not blocking): ${boardWarn.join('; ')}`:''}\n${loudnessLines(ws,ws.doc!).join('\n')}\nDone with this version. If the brief asks for more outputs (a short, another shape), start the next one now (new_version where the server has it); else the edit is done.`};
     }}));
   return tools.map(t=>withKeepNotes(ws,t));
 }

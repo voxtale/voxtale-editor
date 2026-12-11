@@ -244,3 +244,61 @@ export default function Scene(p: z.infer<typeof schema> & SceneBase) {
 \`\`\`
 - Wrap everything in DrawBoard (it draws the ground, fades in and out, and passes the look down). useDrawing() gives the tokens; useDrawOn(at) and useTyped(text, at) drive your own shapes.
 - Other parts: Line, Label, Pill, Badge, FileCard, Window, Person, Brace, Dimension, Ticks.`;
+
+/** Skill v44: draw the idea, not the words; compose from paths; motion; worked examples. A section of its own, outside the core. */
+export const PICTURE_SKILL_TEXT = `## Picture the idea
+
+A board that writes down what the speaker says fails: the captions already say it. Draw what the line means, as a picture a viewer gets at a glance, then let one or two parts move.
+
+### Plan it first (before render_scene)
+1. The idea in one line: what happens, changes or differs? ("a factory makes one thing many times; a lab makes something new each time")
+2. The picture: a scene a child could sketch. Things, places, people; not nouns lifted from the script.
+3. The objects, each as shapes: lines, curves, circles, closed outlines. A factory: saw-tooth roof, walls, chimney, door, belt, three crates. Five to twelve shapes a picture; past 25 is clutter.
+4. The motion: one per picture, on what the line is about (crates glide, a flask bubbles, a figure works). It starts once drawn, or on its own word (\`motion.word\`).
+5. Words last: one to three only where the picture cannot say it (a number, a name). Never the line just spoken.
+Fail: boxes holding the speaker's words ("Factory / same thing, many units"). Pass: the factory itself, crates gliding past. render_scene, watch_cut and finish warn on a board of only boxes and pills, or one whose words are mostly the ones spoken over it.
+
+### Draw from primitives
+- \`path\`: \`points\` [[x, y], ...] the pen goes through, fractions of its box; \`closed\` shuts it, \`curve\` smooths it, \`fill\` shades it (hachure in sketch), \`dashed\`, \`weight\` (px). Or \`d\`: an SVG path in a 100 x 100 box set on x, y, w, h, for arcs.
+- \`circle\`: centre x, y; width w (h for an oval).
+- \`group\`: a box (x, y, w, h); elements join it with \`"in": "<group id>"\` and their numbers become fractions of it, so draw an object in its own 0-1 box, then place, \`rotate\` or move the group. A part with no word draws just after its group, one by one. Parts may reach a little past the box (-0.5 to 1.5).
+- \`person\` with \`pose\`: stand, wave, point, work (arms out at a bench), cheer; \`flip\` faces left.
+- \`icon\`: gear, flask, bulb, cloud, database, server, clock, magnifier, chart, warning. A shortcut, not a catalogue: a boat, a heart, a bridge, a road you draw from paths.
+- A label: \`text\` on a box, arrow, icon or person; \`labelWord\` writes it on its own word.
+
+### Motion
+\`motion\`: {type, every (s a cycle), amount, delay, times, word, dx, dy, pivot}. slide moves by dx, dy (fractions of its box) and loops, fading at each end; copies with staggered \`delay\` make a stream. spin (a gear, a wheel), sway and wiggle (a sign, a plant, nerves), bob (smoke, a float), pulse (the thing that matters), blink, bubble (bubbles rise from it), gesture (a figure's arms). \`times\`: that many cycles, then rest. \`pivot\` [x, y]: turn about that point. It plays the same on every render. One or two moving parts a board; never move text.
+
+### Example: factory vs lab, drawn from paths
+"A factory makes the same thing a thousand times. A lab never makes the same thing twice." Sketch look, full frame.
+\`\`\`json
+[{"kind": "group", "id": "factory", "x": 0.04, "y": 0.2, "w": 0.44, "h": 0.62, "word": 301},
+ {"kind": "path", "in": "factory", "closed": true, "fill": true, "points": [[0.02,0.42],[0.02,0.2],[0.16,0.34],[0.16,0.2],[0.3,0.34],[0.3,0.2],[0.44,0.34],[0.44,0.42]]},
+ {"kind": "path", "in": "factory", "closed": true, "points": [[0.02,0.42],[0.56,0.42],[0.56,0.8],[0.02,0.8]]},
+ {"kind": "path", "in": "factory", "points": [[0.47,0.42],[0.47,0.06],[0.55,0.06],[0.55,0.42]]},
+ {"kind": "circle", "in": "factory", "x": 0.53, "y": -0.03, "w": 0.06, "motion": {"type": "bob"}},
+ {"kind": "path", "in": "factory", "closed": true, "points": [[0.2,0.8],[0.2,0.6],[0.32,0.6],[0.32,0.8]]},
+ {"kind": "path", "in": "factory", "points": [[0.56,0.86],[1,0.86]]},
+ {"kind": "path", "in": "factory", "points": [[0.56,0.94],[1,0.94]]},
+ {"kind": "path", "in": "factory", "closed": true, "fill": true, "tone": "accent", "word": 306, "points": [[0.57,0.75],[0.65,0.75],[0.65,0.85],[0.57,0.85]], "motion": {"type": "slide", "dx": 0.32, "delay": 0}},
+ {"kind": "path", "in": "factory", "closed": true, "fill": true, "tone": "accent", "word": 306, "points": [[0.57,0.75],[0.65,0.75],[0.65,0.85],[0.57,0.85]], "motion": {"type": "slide", "dx": 0.32, "delay": 0.8}},
+ {"kind": "path", "in": "factory", "closed": true, "fill": true, "tone": "accent", "word": 306, "points": [[0.57,0.75],[0.65,0.75],[0.65,0.85],[0.57,0.85]], "motion": {"type": "slide", "dx": 0.32, "delay": 1.6}},
+ {"kind": "text", "x": 0.26, "y": 0.88, "text": "x1,000", "word": 308},
+ {"kind": "group", "id": "lab", "x": 0.54, "y": 0.2, "w": 0.42, "h": 0.62, "word": 312},
+ {"kind": "path", "in": "lab", "points": [[0,0.72],[1,0.72]], "weight": 5},
+ {"kind": "icon", "in": "lab", "icon": "flask", "x": 0.06, "y": 0.48, "w": 0.2, "tone": "accent", "motion": {"type": "bubble"}},
+ {"kind": "person", "in": "lab", "pose": "work", "x": 0.68, "y": 0.66, "h": 0.6, "word": 315, "motion": {"type": "gesture"}},
+ {"kind": "path", "in": "lab", "curve": true, "dashed": true, "points": [[0.2,0.44],[0.32,0.22],[0.5,0.3],[0.68,0.1]]},
+ {"kind": "icon", "in": "lab", "icon": "bulb", "x": 0.72, "y": 0, "w": 0.13, "tone": "warn", "word": 319, "motion": {"type": "pulse"}}]
+\`\`\`
+Two words of text; the rest is the picture.
+
+### Example: debt that snowballs, no icons
+"Miss one payment and the debt starts rolling downhill." Hill, a small ball at the top, a big one at the bottom, the track between.
+\`\`\`json
+[{"kind": "path", "closed": true, "fill": true, "points": [[0.06,0.3],[0.3,0.42],[0.6,0.66],[0.94,0.78],[0.94,0.86],[0.06,0.86]], "word": 410},
+ {"kind": "circle", "x": 0.13, "y": 0.25, "w": 0.04, "word": 412},
+ {"kind": "path", "curve": true, "dashed": true, "points": [[0.16,0.27],[0.4,0.4],[0.62,0.56],[0.76,0.6]], "word": 415},
+ {"kind": "circle", "x": 0.82, "y": 0.6, "w": 0.16, "fill": true, "tone": "bad", "word": 418, "motion": {"type": "pulse", "times": 3}},
+ {"kind": "text", "x": 0.82, "y": 0.42, "text": "$4,000", "tone": "bad", "word": 420}]
+\`\`\``;

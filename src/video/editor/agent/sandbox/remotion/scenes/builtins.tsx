@@ -6,7 +6,7 @@ import {continueRender, delayRender, staticFile} from 'remotion';
 import type {z} from 'zod/v4';
 import {AbsoluteFill, accentParts, clamp, curves, floatOffset, fontFamily, hookLines, interpolate, moderate, MotionBlur, proTimes, random,
   shadow, stackPath, textWidth, transitionLevel, useCurrentFrame, useInOut, useVideoConfig} from './kit';
-import {Arrow, Badge, Box, Brace, Dimension, DrawBoard, FileCard, Label, Mark, Person, Pill, Terminal, Title as BoardTitle, Window} from './draw';
+import {Arrow, Badge, Box, Brace, Dimension, DrawBoard, Figure, FileCard, Icon, Label, mapPath, Mark, Moving, Person, Pill, pointsPath, Shape, Terminal, Title as BoardTitle, Window} from './draw';
 import {resolveDrawing} from './drawing';
 import {AnnotateSchema, BoardSchema, BUILTIN_SCENES, type BoardElement, FlashSchema, HookSchema, LowerThirdSchema, ProgressBarSchema, RecSchema, SparklesSchema, TitleSchema, WordStackSchema,
   type BuiltinScene} from './schemas';
@@ -273,26 +273,51 @@ function useBrandFonts(fonts: {family: string; file: string}[] | undefined) {
   });
 }
 
+/** A box in px: where an element's fractions point (the frame, or its group's box). */
+type Frame = {x: number; y: number; w: number; h: number};
+
 function Board(p: P<typeof BoardSchema>) {
   const {width: W, height: H} = useVideoConfig();
   useBrandFonts(p.brandFonts);
   const d = p.tokens ?? resolveDrawing([p.style]);
   const els = p.elements.map(e => ({...e, at: e.at ?? 0}));
-  const rect = (e: BoardElement, dw: number, dh: number) => ({x: (e.x ?? 0.5) * W, y: (e.y ?? 0.5) * H, w: (e.w ?? dw) * W, h: (e.h ?? dh) * H});
   const byId = new Map(els.filter(e => e.id).map(e => [e.id!, e]));
-  // An arrow end: "x,y" in fractions, or the edge of a named element facing the other end.
-  const point = (ref: string | undefined, toward: [number, number] | undefined): [number, number] => {
+  const top: Frame = {x: 0, y: 0, w: W, h: H};
+  const rect = (e: BoardElement, dw: number, dh: number, f: Frame) => ({x: f.x + (e.x ?? 0.5) * f.w, y: f.y + (e.y ?? 0.5) * f.h, w: (e.w ?? dw) * f.w, h: (e.h ?? dh) * f.h});
+  // A group's own box is in its parent's box; a part's fractions are in its group's box.
+  const frameOf = (e: BoardElement, depth = 0): Frame => {
+    const g = e.in ? byId.get(e.in) : undefined;
+    if (!g || g.kind !== 'group' || depth > 6) return top;
+    return rect(g, 0.3, 0.3, frameOf(g, depth + 1));
+  };
+  // An arrow end: "x,y" in fractions of the arrow's box, or the edge of a named element facing the other end.
+  const point = (ref: string | undefined, toward: [number, number] | undefined, f: Frame): [number, number] => {
     const m = ref?.match(/^\s*([\d.]+)\s*,\s*([\d.]+)\s*$/);
-    if (m) return [Number(m[1]) * W, Number(m[2]) * H];
+    if (m) return [f.x + Number(m[1]) * f.w, f.y + Number(m[2]) * f.h];
     const e = ref ? byId.get(ref) : undefined;
     if (!e) return [W / 2, H / 2];
-    const r = rect(e, 0.2, 0.2), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-    if (!toward) return [cx, cy];
-    const dx = toward[0] - cx, dy = toward[1] - cy, gap = 16;
-    const k = Math.min(Math.abs(dx) > 1e-6 ? (r.w / 2 + gap) / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? (r.h / 2 + gap) / Math.abs(dy) : Infinity);
-    return [cx + dx * Math.min(1, k), cy + dy * Math.min(1, k)];
+    const c = centre(e, frameOf(e)), r = rect(e, 0.2, 0.2, frameOf(e));
+    const half = SPOT_KINDS.has(e.kind) ? {w: 40, h: 40} : {w: r.w / 2, h: r.h / 2};
+    if (!toward) return c;
+    const dx = toward[0] - c[0], dy = toward[1] - c[1], gap = 16;
+    const k = Math.min(Math.abs(dx) > 1e-6 ? (half.w + gap) / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? (half.h + gap) / Math.abs(dy) : Infinity);
+    return [c[0] + dx * Math.min(1, k), c[1] + dy * Math.min(1, k)];
   };
-  const center = (ref: string | undefined): [number, number] => point(ref, undefined);
+  // The point an element turns about and arrows aim at.
+  const centre = (e: BoardElement, f: Frame): [number, number] => {
+    if (e.kind === 'path' && e.points?.length) {
+      const xs = e.points.map(q => q[0]), ys = e.points.map(q => q[1]);
+      return [f.x + ((Math.min(...xs) + Math.max(...xs)) / 2) * f.w, f.y + ((Math.min(...ys) + Math.max(...ys)) / 2) * f.h];
+    }
+    if (e.kind === 'path' && e.x === undefined) return [f.x + f.w / 2, f.y + f.h / 2];
+    if (SPOT_KINDS.has(e.kind)) return [f.x + (e.x ?? 0.5) * f.w, f.y + (e.y ?? 0.5) * f.h];
+    const r = e.kind === 'icon' ? iconBox(e, f) : rect(e, 0.2, 0.2, f);
+    return [r.x + r.w / 2, r.y + r.h / 2];
+  };
+  const iconBox = (e: BoardElement, f: Frame) => {
+    const w = (e.w ?? 0.1) * f.w;
+    return {x: f.x + (e.x ?? 0.45) * f.w, y: f.y + (e.y ?? 0.45) * f.h, w, h: e.h ? e.h * f.h : w};
+  };
   // The board's own area: a panel is one side of the frame, so the title sits inside it, never on the speaker.
   const pw = Math.round(W * 0.56), room = d.board.mode === 'panel' ? {x: p.panel === 'left' ? 0 : W - pw, w: pw} : {x: 0, w: W};
   const titleX = (e: BoardElement) => {
@@ -302,34 +327,81 @@ function Board(p: P<typeof BoardSchema>) {
   const titleRoom = (e: BoardElement) => room.x + room.w - titleX(e) - room.w * 0.05;
   // Pills: never smaller than reads on a phone or a 720p frame.
   const pillSize = (e: BoardElement) => Math.max(e.size ?? 0, Math.round(H * 0.045));
+  const lab = (e: BoardElement) => (e.labelAt !== undefined ? {labelAt: e.labelAt} : {});
+
+  const one = (e: BoardElement & {at: number}, i: number): React.ReactNode => {
+    const at = e.at, tone = e.tone, k = `${i}`, f = frameOf(e), X = (v: number | undefined, dv: number) => f.x + (v ?? dv) * f.w, Y = (v: number | undefined, dv: number) => f.y + (v ?? dv) * f.h;
+    switch (e.kind) {
+      case 'title': return <BoardTitle key={k} x={titleX(e)} y={(e.y ?? 0.176) * H} text={e.text ?? ''} {...(e.sub ? {kicker: e.sub} : {})} at={at} {...(e.size ? {size: e.size} : {})} maxWidth={titleRoom(e)} />;
+      case 'box': {const r = rect(e, 0.24, 0.24, f); return <Box key={k} {...r} {...(e.text ? {label: e.text} : {})} {...(e.sub ? {sub: e.sub} : {})} at={at} {...(tone ? {tone} : {})} index={i} {...(e.size ? {size: e.size} : {})} {...lab(e)} />;}
+      case 'arrow': {
+        const a = point(e.from, undefined, f), b = point(e.to, undefined, f);
+        return <Arrow key={k} from={point(e.from, b, f)} to={point(e.to, a, f)} at={at} {...(e.text ? {label: e.text} : {})} {...(e.bend ? {bend: e.bend} : {})} {...(tone ? {tone} : {})} {...(e.dashed ? {dashed: true} : {})} {...lab(e)} />;
+      }
+      case 'text': return <Label key={k} x={X(e.x, 0.5)} y={Y(e.y, 0.5)} text={e.text ?? ''} at={at} size={e.size ?? 34} {...(tone ? {tone} : {})} {...(e.w ? {maxWidth: e.w * f.w} : {})} />;
+      case 'badge': return <Badge key={k} x={X(e.x, 0.5)} y={Y(e.y, 0.5)} text={e.text ?? String(i)} at={at} {...(tone ? {tone} : {})} {...(e.size ? {r: e.size / 2} : {})} />;
+      case 'pill': return <Pill key={k} x={X(e.x, 0.5)} y={Y(e.y, 0.5)} text={e.text ?? ''} at={at} {...(tone ? {tone} : {})} size={pillSize(e)} />;
+      case 'terminal': return <Terminal key={k} {...rect(e, 0.36, 0.36, f)} lines={e.lines ?? (e.text ? [e.text] : [])} at={at} {...(e.sub ? {title: e.sub} : {})} />;
+      case 'file': {const r = rect(e, 0.078, 0.176, f); return <FileCard key={k} {...r} {...(e.text ? {name: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;}
+      case 'window': return <Window key={k} {...rect(e, 0.4, 0.45, f)} {...(e.text ? {title: e.text} : {})} at={at} index={i} />;
+      case 'person': {
+        const size = (e.h ?? 0.12) * f.h;
+        if (e.pose && e.pose !== 'bust') return <Figure key={k} x={X(e.x, 0.5)} y={Y(e.y, 0.5)} size={size} pose={e.pose} at={at} {...(tone ? {tone} : {})} {...(e.text ? {label: e.text} : {})} {...lab(e)} {...(e.flip ? {flip: true} : {})}
+          {...(e.motion?.type === 'gesture' ? {motion: timed(e)} : {})} />;
+        return <Person key={k} x={X(e.x, 0.5)} y={Y(e.y, 0.5)} size={size} {...(e.text ? {label: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;
+      }
+      case 'brace': return <Brace key={k} x={X(e.x, 0.3)} y={Y(e.y, 0.7)} length={(e.side === 'left' || e.side === 'right' ? (e.h ?? 0.3) * f.h : (e.w ?? 0.3) * f.w)} side={e.side ?? 'down'} {...(e.text ? {label: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;
+      case 'tick': case 'cross': return <Mark key={k} x={X(e.x, 0.5)} y={Y(e.y, 0.5)} kind={e.kind} at={at} {...(e.size ? {size: e.size} : {})} />;
+      case 'dimension': return <Dimension key={k} x={X(e.x, 0.3)} y={Y(e.y, 0.7)} length={(e.w ?? 0.24) * f.w} {...(e.text ? {label: e.text} : {})} at={at} />;
+      case 'path': {
+        const path = e.points?.length ? pointsPath(e.points.map(([a, b]) => [f.x + a * f.w, f.y + b * f.h]), {curve: !!e.curve, closed: !!e.closed})
+          : e.d ? mapPath(e.d, X(e.x, 0), Y(e.y, 0), (e.w ?? 1) * f.w, (e.h ?? 1) * f.h) : '';
+        if (!path) return null;
+        return <Shape key={k} d={path} at={at} {...(tone ? {tone} : {})} {...(e.fill ? {fill: true} : {})} index={i} {...(e.weight ? {width: e.weight} : {})} {...(e.dashed ? {dashed: true} : {})} />;
+      }
+      case 'circle': {
+        const cx = X(e.x, 0.5), cy = Y(e.y, 0.5), rx = ((e.w ?? 0.1) * f.w) / 2, ry = e.h ? (e.h * f.h) / 2 : rx;
+        return <Shape key={k} d={`M${cx - rx} ${cy}A${rx} ${ry} 0 1 0 ${cx + rx} ${cy}A${rx} ${ry} 0 1 0 ${cx - rx} ${cy}Z`} at={at} {...(tone ? {tone} : {})} {...(e.fill ? {fill: true} : {})} index={i} {...(e.weight ? {width: e.weight} : {})} {...(e.dashed ? {dashed: true} : {})} />;
+      }
+      case 'icon': {
+        const r = iconBox(e, f);
+        return <Icon key={k} name={e.icon ?? 'bulb'} {...r} at={at} {...(tone ? {tone} : {})} {...(e.text ? {label: e.text} : {})} {...lab(e)} {...(e.fill ? {fill: true} : {})} index={i} />;
+      }
+      case 'group': return <g key={k}>{kids.get(e.id ?? '')?.map(c => draw(c.e, c.i))}</g>;
+    }
+  };
+  // Motion and turn wrap the element; a group's wrap carries its parts with it.
+  // Slide offsets are fractions of the element's frame (its group's box, or the whole frame); the kit takes px.
+  const timed = (e: BoardElement & {at: number}) => {
+    const m = e.motion!, f = frameOf(e);
+    return {...m, at: m.at ?? e.at + d.motion.shapeSeconds + 0.3, ...(m.dx !== undefined ? {dx: m.dx * f.w} : {}), ...(m.dy !== undefined ? {dy: m.dy * f.h} : {})};
+  };
+  const draw = (e: BoardElement & {at: number}, i: number): React.ReactNode => {
+    const f = frameOf(e), [cx, cy] = centre(e, f), node = one(e, i);
+    const turned = e.rotate && e.kind !== 'person' ? <g key={`r${i}`} transform={`rotate(${e.rotate} ${cx} ${cy})`}>{node}</g> : node;
+    if (!e.motion || (e.kind === 'person' && e.motion.type === 'gesture')) return turned;
+    const piv = e.motion.pivot ? [f.x + e.motion.pivot[0] * f.w, f.y + e.motion.pivot[1] * f.h] : [cx, cy];
+    const box = e.kind === 'icon' ? iconBox(e, f) : e.kind === 'group' || e.kind === 'box' ? rect(e, 0.3, 0.3, f) : {x: cx - 0.05 * W, y: cy - 0.05 * W, w: 0.1 * W, h: 0.1 * W};
+    return <Moving key={`m${i}`} motion={timed(e)} cx={piv[0]!} cy={piv[1]!} box={box} seed={i}>{turned}</Moving>;
+  };
+  // Parts of each group, in order; a part of a missing group is drawn on the frame.
+  const kids = new Map<string, {e: BoardElement & {at: number}; i: number}[]>(), roots: {e: BoardElement & {at: number}; i: number}[] = [];
+  els.forEach((e, i) => {
+    const g = e.in ? byId.get(e.in) : undefined;
+    if (g && g.kind === 'group' && g !== e) {if (!kids.has(e.in!)) kids.set(e.in!, []); kids.get(e.in!)!.push({e, i});}
+    else roots.push({e, i});
+  });
   return (
     <AbsoluteFill>
       <DrawBoard tokens={d} durationFrames={p.durationFrames} panel={p.panel}>
-        {els.map((e, i) => {
-          const at = e.at, tone = e.tone, k = `${i}`;
-          switch (e.kind) {
-            case 'title': return <BoardTitle key={k} x={titleX(e)} y={(e.y ?? 0.176) * H} text={e.text ?? ''} {...(e.sub ? {kicker: e.sub} : {})} at={at} {...(e.size ? {size: e.size} : {})} maxWidth={titleRoom(e)} />;
-            case 'box': {const r = rect(e, 0.24, 0.24); return <Box key={k} {...r} {...(e.text ? {label: e.text} : {})} {...(e.sub ? {sub: e.sub} : {})} at={at} {...(tone ? {tone} : {})} index={i} {...(e.size ? {size: e.size} : {})} />;}
-            case 'arrow': {
-              const a = center(e.from), b = center(e.to);
-              return <Arrow key={k} from={point(e.from, b)} to={point(e.to, a)} at={at} {...(e.text ? {label: e.text} : {})} {...(e.bend ? {bend: e.bend} : {})} {...(tone ? {tone} : {})} {...(e.dashed ? {dashed: true} : {})} />;
-            }
-            case 'text': return <Label key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} text={e.text ?? ''} at={at} size={e.size ?? 34} {...(tone ? {tone} : {})} {...(e.w ? {maxWidth: e.w * W} : {})} />;
-            case 'badge': return <Badge key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} text={e.text ?? String(i)} at={at} {...(tone ? {tone} : {})} {...(e.size ? {r: e.size / 2} : {})} />;
-            case 'pill': return <Pill key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} text={e.text ?? ''} at={at} {...(tone ? {tone} : {})} size={pillSize(e)} />;
-            case 'terminal': return <Terminal key={k} {...rect(e, 0.36, 0.36)} lines={e.lines ?? (e.text ? [e.text] : [])} at={at} {...(e.sub ? {title: e.sub} : {})} />;
-            case 'file': {const r = rect(e, 0.078, 0.176); return <FileCard key={k} {...r} {...(e.text ? {name: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;}
-            case 'window': return <Window key={k} {...rect(e, 0.4, 0.45)} {...(e.text ? {title: e.text} : {})} at={at} index={i} />;
-            case 'person': return <Person key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} size={(e.h ?? 0.12) * H} {...(e.text ? {label: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;
-            case 'brace': return <Brace key={k} x={(e.x ?? 0.3) * W} y={(e.y ?? 0.7) * H} length={(e.side === 'left' || e.side === 'right' ? (e.h ?? 0.3) * H : (e.w ?? 0.3) * W)} side={e.side ?? 'down'} {...(e.text ? {label: e.text} : {})} at={at} {...(tone ? {tone} : {})} />;
-            case 'tick': case 'cross': return <Mark key={k} x={(e.x ?? 0.5) * W} y={(e.y ?? 0.5) * H} kind={e.kind} at={at} {...(e.size ? {size: e.size} : {})} />;
-            case 'dimension': return <Dimension key={k} x={(e.x ?? 0.3) * W} y={(e.y ?? 0.7) * H} length={(e.w ?? 0.24) * W} {...(e.text ? {label: e.text} : {})} at={at} />;
-          }
-        })}
+        {roots.map(r => draw(r.e, r.i))}
       </DrawBoard>
     </AbsoluteFill>
   );
 }
+
+/** Kinds placed by their centre (x, y), not their top-left corner. */
+const SPOT_KINDS = new Set(['text', 'badge', 'pill', 'tick', 'cross', 'person', 'circle']);
 
 const COMPONENTS = {Title, LowerThird, Hook, Annotate, Sparkles, ProgressBar, Rec, WordStack, Flash, Board} satisfies Record<BuiltinScene, unknown>;
 
